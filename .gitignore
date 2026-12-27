@@ -64,3 +64,6 @@ chars/*/guild.tin
 
 # 3kpi API token (see scripts/threekpi.py)
 .3kpi_token
+
+# The startup menu loads this one. It has no password in it (that is in .pass)
+!/chars/stormer/stormer.tin

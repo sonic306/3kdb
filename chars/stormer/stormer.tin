@@ -1,0 +1,31 @@
+#NOP -- Driver for the startup menu (startmenu.tin), one file for every guild. The stormer<guild>.tin files still work on their own;
+
+#NOP -- Set Player specific variables;
+#var user stormer;
+#var guild necromancer;
+#NOP -- The startup menu and gswap save the current guild here;
+#read chars/$user/guild.tin;
+
+#NOP -- Clear the last character's saved variables so they don't carry over to this one;
+#class global kill;
+#read chars/$user/vars.tin;
+
+#NOP -- The startup menu sends PASSWORD at the Password: prompt. It stays in .pass, which git ignores;
+#script {pass_tmp} {head -n 1 chars/stormer/.pass 2>/dev/null};
+#if {"$pass_tmp[1]" != ""} {#var PASSWORD {$pass_tmp[1]}};
+#unvar pass_tmp;
+#read chars/$user/custom_scripts/corpsemanager.tin;
+#read chars/$user/custom_scripts/mask.tin;
+
+#NOP -- If discord hooks are setup set this to 1;
+#var discordPost 1;
+
+#NOP -- Load Common files;
+#NOP -- _load_3kdb_common is located in common/config.tin;
+#read common/index.tin;
+
+
+#NOP -- Load specific profession for this character;
+#NOP -- You want to call other modules as well.  If you are a reforger, you would load:
+#read modules/professions/reforger.tin;
+#read modules/crafting/assemble.tin;
