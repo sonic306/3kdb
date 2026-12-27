@@ -1,0 +1,674 @@
+#class {findhere} {open}
+
+#NOP -- findhere, findhere2 and findhere-auto: work out which map room you are in. Read by loadmap after mapper.tin;
+#var finding_here off;
+
+#NOP -- findhere: look, then ask the map for rooms matching this room. The description is matched with;
+#NOP -- wildcards at both ends because many map descriptions have extra leading/trailing spaces. Each step;
+#NOP -- only runs when the previous, stricter one finds nothing;
+#alias {findhere} {
+	#unvar findroom;
+	#NOP -- Save the player's own brief setting so it can be put back when the search ends. A findhere run;
+	#NOP -- while a search is already going keeps the first one, since brief is already off by then;
+	#NOP -- A room number we know (modules/map/roomnum.tin) needs no description, so brief is left alone then;
+	#var findhere_roomvnum 0;
+	#if {"$finding_here" != "on" && "%1" != "nonumber"} {.roomnum_find findhere_roomvnum};
+	#if {$findhere_roomvnum == 0 && ("$finding_here" != "on" || !$findhere_brief_sent)} {
+		#var findhere_brief {};
+		#var findhere_brief_ask 1;
+		#var findhere_brief_sent 1;
+		#send !brief;
+	};
+	#var finding_here on;
+	#var findauto off;
+	#var findstep {};
+	#var findblocked {};
+
+	#if {$findhere_roomvnum == 0} {
+		rating;
+		#send !brief off yes;
+	};
+	#var find_count 1;
+
+	#NOP -- With lag the look's room can come back many seconds later, and until then room_short and room[name];
+	#NOP -- still hold the last room. So clear them and wait for the room's prompt before searching;
+	#var room[name] {};
+	#var room_short {};
+	#var room[updated] 0;
+	#NOP -- room[long] still holds the last room's description until this look brings a new one (common/room.tin sets the flag).;
+	#var room_long_fresh 0;
+	#var findlook_tries 0;
+	look;
+	#delay {findhere_look} {.findhere_look_wait} {1};
+};
+
+#NOP -- Search once the room is back (room[updated] is set at its prompt), checking every second for 12 seconds.;
+#NOP -- After that search with whatever came back, the search says so when no room name came at all;
+#alias {.findhere_look_wait} {
+	#if {!$room[updated] && $findlook_tries < 12} {
+		#math findlook_tries {$findlook_tries + 1};
+		#delay {findhere_look} {.findhere_look_wait} {1};
+		#return;
+	};
+	.findhere_search;
+};
+
+#NOP -- The reply to the bare brief sent by findhere is "Your brief setting is currently: [<brief>, mapping <map>]" or ends in no mapping.;
+#var findhere_brief {};
+#var findhere_brief_ask 0;
+#NOP -- findhere_brief_sent is 1 while a search has your brief changed. A search by room number never changes it.;
+#var findhere_brief_sent 0;
+#var findhere_roomvnum 0;
+#NOP -- brief_quiet counts the brief changes a ride sent by itself (common/map/rides.tin), so their answers are hidden.;
+#NOP -- brief_asked is 1 while a ride waits for your setting. brief_user starts empty, since this login can be another character.;
+#var brief_quiet 0;
+#var brief_gag 0;
+#var brief_asked 0;
+#var brief_user {};
+#NOP -- mapon (mapper.tin) asks the same way and keeps the answer in map_brief;
+#NOP -- With the minimap off the game says no mapping instead of mapping no, so both are read.;
+#NOP -- Every answer that isn't one of a ride's own (brief_quiet) is your setting, kept in brief_user.;
+#action {^Your brief setting is currently: [%w, %*]$} {
+	#var brief_seen {%1 yes};
+	#if {"%2" == "no mapping" || "%2" == "mapping no"} {
+		#var brief_seen {%1 no};
+	};
+	#if {$findhere_brief_ask} {
+		#var findhere_brief_ask 0;
+		#var findhere_brief {$brief_seen};
+	};
+	#if {"$map_brief_ask" == "1"} {
+		#var map_brief_ask 0;
+		#var map_brief {$brief_seen};
+	};
+	#if {$brief_quiet > 0} {
+		#math brief_quiet {$brief_quiet - 1};
+		#var brief_gag 2;
+		#line gag;
+	} {
+		#var brief_user {$brief_seen};
+	};
+	#if {$brief_asked} {
+		#var brief_asked 0;
+		#var brief_gag 2;
+		#line gag;
+	};
+} {2};
+
+#NOP -- The two lines after a ride's own brief answer are hidden too.;
+#action {^  When traveling you will see the %w descriptions of rooms$} {
+	#if {$brief_gag > 0} {
+		#math brief_gag {$brief_gag - 1};
+		#line gag;
+	};
+} {2};
+#action {^  and you will %*see the cardinal minimap.$} {
+	#if {$brief_gag > 0} {
+		#math brief_gag {$brief_gag - 1};
+		#line gag;
+	};
+} {2};
+
+#NOP -- Put brief back the way the player had it. If the game never answered (a frozen game), use the setting last seen;
+#alias {.findhere_brief_restore} {
+	#var findhere_brief_ask 0;
+	#if {!$findhere_brief_sent} {#return};
+	#var findhere_brief_sent 0;
+	#if {"$findhere_brief" == ""} {
+		#var findhere_brief {$brief_user};
+	};
+	#if {"$findhere_brief" == ""} {
+		#send !brief on yes;
+	} {
+		#send !brief $findhere_brief;
+	};
+	#var findhere_brief {};
+};
+
+#NOP -- The room name and exits come from MIP, which isn't resent for a look, so fall back to the room's;
+#NOP -- title line (room_short, e.g. "North of Center (e,w,s,n)", the same form the map stores) and its exits;
+#NOP -- Room names end in their exits, e.g. "North of Center (e,w,s,n)", but the map may list them in;
+#NOP -- another order ("(n,s,w,e)"), so names are compared without that part and exits are matched separately;
+#function {findhere_base} {#var result {%0};#regex {%0} {{^(.*?) *\(([^()]*)\)$}} {#var result {&2}}};
+#function {findhere_exits} {#var result {};#regex {%0} {{^(.*?) *\(([^()]*)\)$}} {#var result {&3}}};
+
+#alias {.findhere_name} {
+	#var findname {$room[name]};
+	#if {"$findname" == ""} {#var findname {$room_short}};
+	#NOP -- room_short still has the -R-_ markers around it;
+	#replace findname {-R-_} {};
+	#format findname {%p} {$findname};
+	#var findbase {@findhere_base{$findname}};
+	#NOP -- A long exit list comes cut off with no closing bracket, e.g. "Swirling Mists (yonder,thatway,";
+	#regex {$findbase} {{^(.*?) *\([^()]*$}} {#var findbase {&2}};
+	#NOP -- Matches the bare name or the name followed by any (exits);
+	#var findpattern {@findhere_safe{$findbase}{| \(.*\)}};
+};
+
+#NOP -- @findhere_safe{text}: text that #map list can search for. A room name with braces in it keeps them as;
+#NOP -- backslash codes, which #map list reads as pattern code. It found nothing and once crashed tt++.;
+#NOP -- So when the text has a star or a backslash, each run of other symbols becomes a %* wildcard.;
+#NOP -- That matches a few more rooms, and the exit checks pick the right one;
+#function {findhere_safe} {
+	#var result {%0};
+	#regex {%0} {{[*\\\\]}} {
+		#replace result {{[^A-Za-z0-9 ,.'-]+}} {%*};
+	};
+};
+
+#NOP -- @findhere_sig{a;b;c}: just the standard directions in a list of exits, in a fixed order.;
+#NOP -- Map rooms often have extra command exits (e.g. nod) the game doesn't list, so exits are compared this way;
+#function {findhere_sig} {
+	#var result {};
+	#local fd {};
+	#foreach {n;ne;e;se;s;sw;w;nw;u;d} fd {
+		#if {";%0;" == "%*;$fd;%*"} {#var result {$result;$fd}};
+	};
+};
+
+#NOP -- @findhere_canon{a;b;c}: a list of exits in a fixed order, standard directions first, then the rest sorted;
+#function {findhere_canon} {
+	#local fc {};
+	#var findcanon_list {@findhere_sig{%0}};
+	#var findcanon_other {};
+	#foreach {%0} fc {
+		#if {"$fc" != "" && ";n;ne;e;se;s;sw;w;nw;u;d;" != "%*;$fc;%*"} {#list findcanon_other add {$fc}};
+	};
+	#list findcanon_other sort;
+	#foreach $findcanon_other[%*] fc {#var findcanon_list {$findcanon_list;$fc}};
+	#var result {$findcanon_list};
+};
+
+#NOP -- @findhere_fits{vnum}: 1 if that map room could be the room you're in (findexits).;
+#NOP -- A room whose map name ends in (exits) has to list the same exits, portal and enter included.;
+#NOP -- Many rooms are named without them (the roads by Fantasy's road portal), and open areas link rooms;
+#NOP -- to neighbours the game doesn't list (n and s off a road), so for those every listed exit only has to;
+#NOP -- exist on the map. With findfit_std 1 only the standard directions are compared;
+#function {findhere_fits} {
+	#local fd {};
+	#map get roomname findfit_name %0;
+	#var findfit_list {@findhere_exits{$findfit_name}};
+	#replace findfit_list {,} {;};
+	#var findfit_ok 1;
+	#if {"$findfit_list" != ""} {
+		#if {$findfit_std} {
+			#var findfit_have {@findhere_sig{$findfit_list}};
+			#if {"$findfit_have" !== "$findsig"} {#var findfit_ok 0};
+		} {
+			#var findfit_have {@findhere_canon{$findfit_list}};
+			#if {"$findfit_have" !== "$findfull"} {#var findfit_ok 0};
+		};
+	} {
+		#map get roomexits findfit_exits %0;
+		#foreach {$findexits} fd {
+			#if {"$fd" == ""} {#continue};
+			#if {$findfit_std && "@findhere_sig{$fd}" == ""} {#continue};
+			#if {!&findfit_exits[$fd]} {#var findfit_ok 0};
+		};
+	};
+	#var result $findfit_ok;
+};
+
+#NOP -- @findhere_roomkey{vnum}: what the game will show for that room's exits. When the map name doesn't say,;
+#NOP -- the standard directions are unknown (?) but command exits like portal or enter are still a good guess;
+#function {findhere_roomkey} {
+	#local fd {};
+	#map get roomname findrk_name %0;
+	#var findrk_list {@findhere_exits{$findrk_name}};
+	#replace findrk_list {,} {;};
+	#if {"$findrk_list" == ""} {
+		#map get roomexits findrk_exits %0;
+		#var findrk_other {};
+		#foreach *findrk_exits[] fd {
+			#if {";n;ne;e;se;s;sw;w;nw;u;d;" != "%*;$fd;%*"} {#var findrk_other {$findrk_other;$fd}};
+		};
+		#var findrk_key {?@findhere_canon{$findrk_other}};
+	} {
+		#var findrk_key {@findhere_canon{$findrk_list}};
+	};
+	#var result {$findrk_key};
+};
+
+#NOP -- findsig: this room's standard exits, from the room name's (exits) or else MIP's exit list.;
+#NOP -- The name comes first because it's cleared on every move, while room[exits] can be left from the last room;
+#alias {.findhere_exitsig} {
+	#var findexits {@findhere_exits{$findname}};
+	#if {"$findexits" == ""} {#var findexits {$room[exits]}};
+	#replace findexits {,} {;};
+	#replace findexits {~} {;};
+	#NOP -- Rastafan Hell's exit words change weekly, its map rooms use fixed labels, see common/areas/rastafan_hell.tin;
+	#if {&{hell_area}} {.hell_findhere_exits};
+	#var findsig {@findhere_sig{$findexits}};
+	#var findfull {@findhere_canon{$findexits}};
+};
+
+#NOP -- Keep the candidates in findroom[$find_count] whose standard exits match this room's;
+#alias {.findhere_exitfilter} {
+	#if {"$findsig" == ""} {#return};
+	#local fv {};
+	#var findkeep {};
+	#var findfit_std 0;
+	#foreach *findroom[$find_count][] fv {
+		#if {@findhere_fits{$fv}} {#var findkeep[$fv] {}};
+	};
+	#NOP -- None fit, so try again on the standard directions only (an exit like enter may have changed);
+	#if {&findkeep[] == 0} {
+		#var findfit_std 1;
+		#foreach *findroom[$find_count][] fv {
+			#if {@findhere_fits{$fv}} {#var findkeep[$fv] {}};
+		};
+		#var findfit_std 0;
+	};
+	#var findroom[$find_count] {};
+	#foreach *findkeep[] fv {#var findroom[$find_count][$fv] {}};
+};
+
+#NOP -- After each search: remember the first rooms found, then keep those whose exits match too.;
+#NOP -- Lists are copied one room at a time: a whole list (e.g. the 1049 Sewer Maze rooms in the Chaotic;
+#NOP -- Sewers) is too big for one #var and crashes TinTin;
+#alias {.findhere_check} {
+	#if {&findroom[$find_count][] == 0} {#return};
+	#local fv {};
+	#if {&findfirst[] == 0} {#foreach *findroom[$find_count][] fv {#var findfirst[$fv] {}}};
+	.findhere_exitfilter;
+	#if {&findroom[$find_count][] > 0} {#var finddone 1};
+};
+
+#NOP -- Areas whose room descriptions change, so a description match can be a different room with the same;
+#NOP -- text. The Chaos Sewers maze builds each one from a few random sentences, so two rooms can match.;
+#NOP -- The caverns under Ao (Dragon Labyrinth) hand their descriptions out again at every reboot;
+#var findhere_desc_random {Chaotic Sewers;Dragon Labyrinth};
+
+#NOP -- Search strictest first: area, name and description, then drop the area, then the description alone,;
+#NOP -- then the name without the description.;
+#NOP -- If no room's exits match (e.g. a hidden exit), fall back to the first rooms the name search found;
+#alias {.findhere_search} {
+	#NOP -- #map list finds nothing unless the map is in some room, so park it in one if needed;
+	#var findhere_vnum 0;
+	#map get roomvnum findhere_vnum;
+	#if {"$findhere_vnum" == "" || "$findhere_vnum" == "0"} {#map goto 1};
+	.findhere_name;
+	#if {"$findname" == ""} {
+		#var finding_here off;
+		#var findauto off;
+		.findhere_brief_restore;
+		#showme <eaa>findhere: no room name was captured, so there's nothing to search for. Try again after moving.<088>;
+		#return;
+	};
+	.findhere_exitsig;
+	#NOP -- The game's own room number settles it when the room we have for it still looks like this one.;
+	#NOP -- If it doesn't, the number is wrong, so search again the usual way with the description and all;
+	#if {$findhere_roomvnum > 0} {
+		#var findnum_ok 0;
+		.roomnum_fits {$findhere_roomvnum} findnum_ok;
+		#if {$findnum_ok} {
+			#var findroom {};
+			#var findroom[$find_count][$findhere_roomvnum] {};
+			#var findhere_roomvnum 0;
+			.findhere_result;
+			#return;
+		};
+		#var findnum_auto {$findauto};
+		#var finding_here off;
+		findhere nonumber;
+		#var findauto {$findnum_auto};
+		#return;
+	};
+	#var finddone 0;
+	#var findfirst {};
+	#NOP -- An area that makes up its descriptions again is searched by name and exits only, see findhere_desc_random;
+	#var finddesc {@findhere_safe{$room[long]}};
+	#NOP -- With no description from this look, the old one would find the room you came from, so only the name and exits are searched.;
+	#if {"$room_long_fresh" != "1"} {#var finddesc {}};
+	#if {"$area" != "" && ";$findhere_desc_random;" == "%*;$area;%*"} {#var finddesc {}};
+	#if {"$finddesc" != ""} {
+		#var findroom[$find_count] {};
+		#map list {roomarea} {$area} {roomname} {$findpattern} {roomdesc} {%*$finddesc%*} {variable} {findroom[$find_count]};
+		.findhere_check;
+	};
+	#if {!$finddone && "$finddesc" != ""} {
+		#var findroom[$find_count] {};
+		#map list {roomname} {$findpattern} {roomdesc} {%*$finddesc%*} {variable} {findroom[$find_count]};
+		.findhere_check;
+	};
+	#NOP -- The description alone, before the name alone: some areas are mapped with no room names (the Celestial;
+	#NOP -- Zodiacs shadows side, e.g. Chamber of sickness), and a name-only match there finds the light side's;
+	#NOP -- room of the same name (Wedding hall 53729 instead of the unnamed 54371);
+	#if {!$finddone && "$finddesc" != ""} {
+		#var findroom[$find_count] {};
+		#map list {roomdesc} {%*$finddesc%*} {variable} {findroom[$find_count]};
+		.findhere_check;
+	};
+	#if {!$finddone} {
+		#var findroom[$find_count] {};
+		#map list {roomarea} {$area} {roomname} {$findpattern} {variable} {findroom[$find_count]};
+		.findhere_check;
+	};
+	#if {!$finddone} {
+		#var findroom[$find_count] {};
+		#map list {roomname} {$findpattern} {variable} {findroom[$find_count]};
+		.findhere_check;
+	};
+	#if {!$finddone} {
+		#local fv {};
+		#foreach *findfirst[] fv {#var findroom[$find_count][$fv] {}};
+	};
+	.findhere_result;
+};
+
+#NOP -- Report the candidates in findroom[$find_count]: go there if there's one, otherwise ask for a direction;
+#alias {.findhere_result} {
+	#if {&findroom[$find_count][] == 1} {
+		#map goto *findroom[$find_count][1..1];
+		#NOP -- The room panel drew when the look came back, before this move, so draw it again for the found room;
+		#if {"$draw[room][active]" == "on"} {draw_room};
+		#if {&{hell_area}} {.hell_from_map};
+		#var finding_here off;
+		#var findauto off;
+		.findhere_brief_restore;
+		#showme <dfa>----------------------------------------------------<088>;
+		#showme <dfa>              YOU HAVE BEEN FOUND                   <088>;
+		#showme <dfa>----------------------------------------------------<088>;
+		#return;
+	};
+	#if {&findroom[$find_count][] == 0} {
+		#var finding_here off;
+		#var findauto off;
+		.findhere_brief_restore;
+		#showme <eaa>----------------------------------------------------<088>;
+		#showme <eaa>      Sorry, we were not able to find your room.<088>;
+		#showme <eaa>       Start the process again with 'findhere'<088>;
+		#showme <eaa>----------------------------------------------------<088>;
+		#return;
+	};
+	#local fv {};
+	#foreach *findroom[$find_count][] fv {#map at $fv #map get roomexits findroom[$find_count][$fv][exits]};
+	#showme <dfa>Turn $find_count: There are &findroom[$find_count][] possible rooms.<088>;
+	#if {"$findauto" == "on"} {
+		#delay {findhere_auto} {.findhere_auto_step} {0.5};
+	} {
+		#showme <dfa>Walk an exit with findhere2 <exit> to narrow it down, e.g. findhere2 e<088>;
+	};
+};
+
+#NOP -- findhere2 <exit>: walk that exit, then keep the rooms that exit leads to whose name matches where you land;
+#alias {findhere2 %1} {
+	#if {"%1" != "n" && "%1" != "s" && "%1" != "e" && "%1" != "w" && "%1" != "ne" && "%1" != "nw" && "%1" != "se" && "%1" != "sw" && "%1" != "u" && "%1" != "d"} {
+		#showme <eaa>----------------------------------------------------<088>;
+		#showme <eaa>   Invalid direction input.  Please enter any of:<088>;
+		#showme <eaa>       n, e, w, s, nw, ne, se, sw, u, d<088>;
+		#showme <eaa>----------------------------------------------------<088>;
+		#return;
+	};
+	#if {"$finding_here" != "on" || &findroom[$find_count][] < 2} {
+		#showme <eaa>Nothing to narrow down. Start with 'findhere'<088>;
+		#return;
+	};
+	#list findpath add {%1};
+	#var findstep {%1};
+	#NOP -- Cleared so .findhere_narrow can tell when the new room has come back;
+	#var room[name] {};
+	#var room_short {};
+	#var findwait_tries 0;
+	#NOP -- The map is still in some old room, and with follow on TinTin sends that room's exit command;
+	#NOP -- instead (a w exit made with mapexit sends enter), so send the plain direction;
+	#map flag nofollow on;
+	#NOP -- In Rastafan Hell the label is sent as this week's word for it;
+	#if {&{hell_area} && $hell[active] && &hell_dir[%1]} {
+		.hell_go $hell_dir[%1];
+	} {
+		#send {%1};
+	};
+	#map flag nofollow off;
+	#NOP -- Where each candidate's exit leads;
+	#unvar tempVnums;
+	#local fv {};
+	#foreach *findroom[$find_count][] fv {
+		#if {"$findroom[$find_count][$fv][exits][%1]" != ""} {
+			#list tempVnums add {$findroom[$find_count][$fv][exits][%1]};
+		};
+	};
+	#NOP -- Wait for the new room's name to arrive before comparing;
+	#delay {findhere_wait} {.findhere_narrow} {1.5};
+};
+
+#NOP -- Desert dunes: the room lists the exit but you don't move. That tells nothing about which room this is,;
+#NOP -- so findhere-auto tries another exit from the same room;
+#action {^The sand dunes are too steep in that direction.} {.findhere_blocked} {4};
+#action {^You begin to climb up the dune but slip back down.} {.findhere_blocked} {4};
+
+#alias {.findhere_blocked} {
+	#if {"$finding_here" != "on" || "$findstep" == ""} {#return};
+	#undelay findhere_wait;
+	#var findblocked[$findstep] 1;
+	#list findpath delete -1;
+	#showme <dfa>findhere: a dune blocks $findstep.<088>;
+	#NOP -- The map records some dunes as an exit back into the same room, so keep the rooms where it does;
+	#NOP -- (or that have no such exit), unless that would leave none;
+	#local fv {};
+	#var findkeep {};
+	#foreach *findroom[$find_count][] fv {
+		#var findblk_dest {$findroom[$find_count][$fv][exits][$findstep]};
+		#if {"$findblk_dest" == "" || "$findblk_dest" == "$fv"} {#var findkeep[$fv] {}};
+	};
+	#if {&findkeep[] > 0} {
+		#foreach *findroom[$find_count][] fv {
+			#if {!&findkeep[$fv]} {#unvar findroom[$find_count][$fv]};
+		};
+	};
+	#var findstep {};
+	#if {"$findauto" == "on"} {#math findauto_left {$findauto_left + 1}};
+	.findhere_result;
+};
+
+#NOP -- findhere2 clears the room name before each step. Still empty means the room hasn't come back yet.;
+#NOP -- With lag it can take many seconds, so check again every 1.5 seconds, up to 8 times;
+#alias {.findhere_narrow} {
+	#if {"$room[name]" == "" && "$room_short" == ""} {
+		#math findwait_tries {$findwait_tries + 1};
+		#if {$findwait_tries < 8} {
+			#delay {findhere_wait} {.findhere_narrow} {1.5};
+			#return;
+		};
+		#var findstep {};
+		#var findblocked {};
+		#if {"$findauto" == "on"} {
+			#NOP -- The rooms left were picked from exits the room doesn't have, so the next findhere-auto starts over;
+			#NOP -- with a fresh look instead of walking the same exit again;
+			#var finding_here off;
+			.findhere_brief_restore;
+			.findhere_auto_stop {the step $findpath[-1] didn't reach a new room};
+		} {
+			#showme <eaa>findhere: the step $findpath[-1] didn't reach a new room. Look, then try findhere2 again.<088>;
+		};
+		#return;
+	};
+	#var findstep {};
+	#var findblocked {};
+	.findhere_name;
+	#math find_count {$find_count + 1};
+	#unvar findroom[$find_count];
+	#var findroom[$find_count] {};
+	#local fv {};
+	#local fname {};
+	#if {&tempVnums[] == 0} {
+		.findhere_result;
+		#return;
+	};
+	#foreach $tempVnums[%*] fv {
+		#map at $fv #map get roomname fname;
+		#if {"@findhere_base{$fname}" === "$findbase"} {#var findroom[$find_count][$fv] {}};
+	};
+	#NOP -- If no name matched (e.g. the map has an older name), fall back to where the exits lead;
+	#if {&findroom[$find_count][] == 0} {
+		#foreach $tempVnums[%*] fv {#var findroom[$find_count][$fv] {}};
+	};
+	#NOP -- Then keep the ones whose exits match the room you landed in, unless none do (e.g. a hidden exit);
+	.findhere_exitsig;
+	#var findnamed {};
+	#foreach *findroom[$find_count][] fv {#var findnamed[$fv] {}};
+	.findhere_exitfilter;
+	#if {&findroom[$find_count][] == 0} {
+		#foreach *findnamed[] fv {#var findroom[$find_count][$fv] {}};
+	};
+	.findhere_result;
+	#if {&findroom[$find_count][] > 1} {
+		#showme <dfa> Current room matches:<088>;
+		#foreach *findroom[$find_count][] fv {
+			#map at $fv #map get roomname fname;
+			#showme <dfa> Name: $fname  Vnum: $fv<088>;
+		};
+	};
+};
+
+#NOP -- findhere-auto [steps]: findhere, then keep walking whichever exit best narrows the rooms down, until;
+#NOP -- one is left, none match, a step fails, a fight starts, or it has walked [steps] steps (default 12).;
+#NOP -- Run it again to carry on from where it stopped, or findhere-auto stop to stop it;
+#var findauto off;
+#var findauto_rev {{n}{s}{s}{n}{e}{w}{w}{e}{ne}{sw}{sw}{ne}{nw}{se}{se}{nw}{u}{d}{d}{u}};
+#alias {findhere-auto} {
+	#if {"%1" == "stop"} {
+		.findhere_auto_stop {stopped};
+		#return;
+	};
+	#var findauto_left {%1};
+	#if {"$findauto_left" == ""} {#var findauto_left 12};
+	#if {"$finding_here" == "on" && &findroom[$find_count][] > 1} {
+		#var findauto on;
+		.findhere_auto_step;
+	} {
+		#var findauto_back {};
+		findhere;
+		#var findauto on;
+	};
+};
+
+#alias {.findhere_auto_stop} {
+	#undelay findhere_auto;
+	#var findauto off;
+	#showme <eaa>findhere-auto: %1. Narrow it down with findhere2 <exit>, or run findhere-auto again.<088>;
+};
+
+#NOP -- Score each exit by the biggest group of rooms that would still look alike after walking it (same name;
+#NOP -- and exits where it leads), smallest wins. Going straight back only wins if nothing else is as good;
+#alias {.findhere_auto_step} {
+	#if {"$findauto" != "on" || &findroom[$find_count][] < 2} {#return};
+	#if {"$incombat" == "1"} {
+		.findhere_auto_stop {a fight started};
+		#return;
+	};
+	#if {$findauto_left < 1} {
+		.findhere_auto_stop {out of steps with &findroom[$find_count][] rooms left};
+		#return;
+	};
+	#local fd {};
+	#local fv {};
+	#var findauto_best {};
+	#var findauto_bestscore 0;
+	#foreach {$findsig} fd {
+		#if {"$fd" == ""} {#continue};
+		#if {&findblocked[$fd]} {#continue};
+		#var findauto_groups {};
+		#var findauto_max 0;
+		#var findauto_seen {};
+		#foreach *findroom[$find_count][] fv {
+			#var findauto_dest {$findroom[$find_count][$fv][exits][$fd]};
+			#if {"$findauto_dest" == ""} {
+				#var findauto_key none;
+			} {
+				#if {&findauto_seen[$findauto_dest]} {#continue};
+				#var findauto_seen[$findauto_dest] 1;
+				#map get roomname findauto_name $findauto_dest;
+				#format findauto_key {%H} {@findhere_base{$findauto_name}@findhere_roomkey{$findauto_dest}};
+			};
+			#if {&findauto_groups[$findauto_key] == 0} {#var findauto_groups[$findauto_key] 0};
+			#math findauto_groups[$findauto_key] {$findauto_groups[$findauto_key] + 1};
+			#if {$findauto_groups[$findauto_key] > $findauto_max} {#var findauto_max $findauto_groups[$findauto_key]};
+		};
+		#math findauto_score {$findauto_max * 2};
+		#if {"$fd" == "$findauto_back"} {#math findauto_score {$findauto_score + 1}};
+		#if {"$findauto_best" == "" || $findauto_score < $findauto_bestscore} {
+			#var findauto_best $fd;
+			#var findauto_bestscore $findauto_score;
+		};
+	};
+	#if {"$findauto_best" == ""} {
+		.findhere_auto_stop {this room has no standard exits to walk};
+		#return;
+	};
+	#if {$findauto_bestscore >= &findroom[$find_count][] * 2} {
+		.findhere_auto_plan;
+		#if {"$findauto_plan" == ""} {
+			.findhere_auto_stop {the &findroom[$find_count][] rooms left look alike on the map as far as it goes};
+			#return;
+		};
+		#var findauto_best $findauto_plan;
+	};
+	#math findauto_left {$findauto_left - 1};
+	#var findauto_back {$findauto_rev[$findauto_best]};
+	#showme <dfa>findhere-auto: walking $findauto_best<088>;
+	findhere2 $findauto_best;
+};
+
+#NOP -- .findhere_plan_list <table>: that table's rooms in findplan_list, split by semicolons;
+#alias {.findhere_plan_list} {
+	#local fv {};
+	#var findplan_list {};
+	#foreach *%1[] fv {
+		#if {"$findplan_list" == ""} {#var findplan_list {$fv}} {#var findplan_list {$findplan_list;$fv}};
+	};
+};
+
+#alias {.findhere_auto_plan} {
+	#local fd {};
+	#local fv {};
+	#var findauto_plan {};
+	#var findplan_count &findroom[$find_count][];
+	#var findplan_q {};
+	#NOP -- Each room set is kept as a list split by semicolons. Stored as {a}{b}{c} it would be read back as;
+	#NOP -- key and value pairs, so an odd number of rooms got an empty extra room with no exits and no plan;
+	.findhere_plan_list findroom[$find_count];
+	#var findplan_q[1][s] {$findplan_list};
+	#var findplan_q[1][d] {};
+	#var findplan_seen {};
+	#format findplan_key {%H} {$findplan_q[1][s]};
+	#var findplan_seen[$findplan_key] 1;
+	#var findplan_head 1;
+	#var findplan_tail 1;
+	#while {$findplan_head <= $findplan_tail && $findplan_head <= 300} {
+		#var findplan_s {$findplan_q[$findplan_head][s]};
+		#var findplan_first {$findplan_q[$findplan_head][d]};
+		#math findplan_head {$findplan_head + 1};
+		#foreach {n;ne;e;se;s;sw;w;nw;u;d} fd {
+			#if {"$findplan_first" == "" && &findblocked[$fd]} {#continue};
+			#var findplan_next {};
+			#var findplan_ok 1;
+			#foreach {$findplan_s} fv {
+				#map get roomexits findplan_exits $fv;
+				#if {"$findplan_exits[$fd]" == ""} {#var findplan_ok 0;#break};
+				#var findplan_next[$findplan_exits[$fd]] {};
+			};
+			#if {!$findplan_ok} {#continue};
+			#if {"$findplan_first" == ""} {#var findplan_dir $fd} {#var findplan_dir $findplan_first};
+			#var findplan_keys {};
+			#foreach *findplan_next[] fv {
+				#map get roomname findplan_name $fv;
+				#format findplan_k {%H} {@findhere_base{$findplan_name}@findhere_roomkey{$fv}};
+				#var findplan_keys[$findplan_k] {};
+			};
+			#if {&findplan_next[] < $findplan_count || &findplan_keys[] > 1} {
+				#var findauto_plan $findplan_dir;
+				#return;
+			};
+			.findhere_plan_list findplan_next;
+			#format findplan_key {%H} {$findplan_list};
+			#if {&findplan_seen[$findplan_key]} {#continue};
+			#var findplan_seen[$findplan_key] 1;
+			#math findplan_tail {$findplan_tail + 1};
+			#var findplan_q[$findplan_tail][s] {$findplan_list};
+			#var findplan_q[$findplan_tail][d] {$findplan_dir};
+		};
+	};
+};
+
+#class {findhere} {close}

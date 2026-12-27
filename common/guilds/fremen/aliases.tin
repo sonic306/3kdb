@@ -47,6 +47,47 @@
     donate all
 };
 
+#NOP -- fai water from all coffins/freezers/etc.;
+#NOP -- This only works with strung items at the moment, put the non-mask;
+#NOP -- string you'd like to swap back to above the mask string in your inventory;
+#alias {fai_water} {
+    #if $equipped[mask] {
+        unwrap all;
+        deslab all;
+        #if {$corpses[cooler] > 0} {
+            #${corpses[cooler]} {uncooler corpse};
+        };
+        #delay 4 {
+            #NOP -- Reclaim 2 corpses if below 65% water;
+            #if {$my[gp1][percent] < .65} {reclaim;reclaim};
+            #300 fai;
+        };
+        #delay 8 {
+            ..
+        };
+    } {
+        remove string;
+        wear mask;
+        #delay 35 {
+            unwrap all;
+            deslab all;
+            #if {$corpses[cooler] > 0} {
+                #${corpses[cooler]} {uncooler corpse};
+            };
+            #delay 4 {
+                #NOP -- Reclaim 2 corpses if below 65% water;
+                #if {$my[gp1][percent] < .65} {reclaim;reclaim};
+                #300 fai;
+            };
+            #delay 8 {
+                remove mask;wear string;
+                ..
+            };
+        };
+    };
+};
+
+
 #NOP -- donate corpses to shimoom;
 #var go_donate_water 0;
 #alias {donate_water1} {
@@ -69,6 +110,44 @@
 		#delay {clear_action_243267} {#unaction {The Wisdom Board containing %*}} {2};
         #var go_donate_water 1;
     };
+};
+
+#NOP -- This donate restarts bot from entrance, since some areas will result in running through aggros;
+#alias {donate_water2} {
+    #if $bot[active] {#var bot_resume 1;.pause} {#var bot_resume 0};
+    #map get roomvnum donate_go_back;
+    #if {"$area" == "Chaotic Sewers"} {.stop;#var sewer_winch 1} {#var sewer_winch 0};
+    #if {"$area" == "Section Z"} {pause game;#var section_z 1} {#var section_z 0;};
+    #if {"$lastbot[area]" == "Dundee Swamp"} {
+        #map run 3148;give all to hunter
+    };
+    go fremen_shimoom;
+    #line oneshot #action {The Wisdom Board containing %*} {
+        unwrap all;
+        deslab all;
+        #if {$corpses[cooler] > 0} {
+            #${corpses[cooler]} {uncooler corpse};
+        };
+        #delay 4 {
+            #300 {#3 {fill all;donate all};reclaim};
+            #if $bot_resume {
+                .pause;
+                #if $section_z {
+                    go sz;
+                    unpause game;
+                    .unpause;
+                } {
+                    #delay 20 {
+                        touch cairn rune;
+                        reclaim;
+                        reclaim;
+                        reclaim;
+                        +${lastBot[alias]};
+                    };
+                };
+            };
+        };
+    } {1};
 };
 
 #alias {.calcLJDonate} {

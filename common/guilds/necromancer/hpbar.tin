@@ -41,7 +41,7 @@
     #REGEX {%1} {{(\d+)(\D)}}
     {
         #NOP -- coin tracking is done via coins;
-        #NOP #VAR {my[coins]} {&2};
+        #NOP #VAR {my[score][coins]} {&2};
     };
 };
 
@@ -178,6 +178,7 @@
         #VAR {my[necromancer][undead][hp]} {&3};
         #VAR {my[corpse][minion][current]} {&4};
         #VAR {my[corpse][coffin][current]} {&6};
+        #IF {"&6" != ""} {#VAR {corpses[coffin]} {&6}};
     };
 };
 
@@ -189,6 +190,7 @@
         #VAR {my[necromancer][undead][hp]} {&3};
         #VAR {my[corpse][minion][current]} {&4};
         #VAR {my[corpse][coffin][current]} {&6};
+        #IF {"&6" != ""} {#VAR {corpses[coffin]} {&6}};
     };
 };
 

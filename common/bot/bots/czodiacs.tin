@@ -5,11 +5,7 @@
 #var check_room 0;
 #var toggle_portal_room 1;
 #var toggle_portal_room_empty 1;
-#var bot[zodiac_bt] 0;
-#var bot[zodiac_purge_kill] 0;
 
-#NOP -- mobs are good, set rolm to demon;
-touch demon rune;
 
 #var bot_message_1 '---- Celestial Zodiacs - All Targets  ----';
 #showme $bot_message_1;
@@ -20,7 +16,7 @@ touch demon rune;
 #action {Soul is not a living thing.} {kill soul 2} {2};
 
 #list botmobs clear;
-#list botmobs add {{{long} {Lost Soul of the Zodiac} {target} {soul}}};
+#list botmobs add {{{long} {Lost Soul of the Zodiac} {target} {lost soul}}};
 
 #list botmobs add {{{long} {Guardian of Anubis} {target} {anubis}}};
 #list botmobs add {{{long} {Guardian of Bastet} {target} {bastet}}};
@@ -146,22 +142,25 @@ touch demon rune;
 #list botmobs add {{{long} {Treasure Chest of Amalgamation} {target} {amalgamation}}};
 #list botmobs add {{{long} {Mimic} {target} {mimic}}};
 
-#action {Your celestial insight reveals the creation of a portal to the unknown.} {
-        #if {"$toggle_portal_room" == "1"} { 
+#NOP -- common/areas/celestial_zodiacs.tin announces the portal, then runs this while the bot is on;
+#var bot[zodiac_portal] {.zodiac_bot_portal};
+#alias {.zodiac_bot_portal} {
+    #if {"$toggle_portal_room" == "1"} {
         .pause;
-        #map get roomvnum zodiac_portalVnum;
-        #echo {<fff>PORTAL ROOM OPEN!<088>};
-        ptell portal room open! roomvnum: $zodiac_portalVnum;
         #var toggle_portal_room 0;
-        #delay 5 {
-            portal;
-            open first chest;
-            open second chest;
-            open third chest;
-            open fourth chest;
-            open fifth chest;
-            open sixth chest;
-        };
+        #ticker portalRoom {
+            #if !$incombat {
+                portal;
+                #map goto 56138;
+                open first chest;
+                open second chest;
+                open third chest;
+                open fourth chest;
+                open fifth chest;
+                open sixth chest;
+                #unticker portalRoom;
+            };
+        } {4};
         #line oneshot #action {As the chest opens, panic washes over you!} {
             #if {"$guild" == "juggernaut"} {
                 checkStrategy {mechwarrior} {support defend};
@@ -169,37 +168,12 @@ touch demon rune;
             kill amalgamation;
         } {1};
     };
-} {1};
-
-#action {The stars align and your celestial insight reveals} {
-    #if {"$toggle_portal_room" == "1"} { 
-        .pause;
-        #map get roomvnum zodiac_portalVnum;
-        #echo {<fff>PORTAL ROOM OPEN!<088>};
-        ptell portal room open! roomvnum: $zodiac_portalVnum;
-        #var toggle_portal_room 0;
-        #delay 5 {
-            portal;
-            open first chest;
-            open second chest;
-            open third chest;
-            open fourth chest;
-            open fifth chest;
-            open sixth chest;
-        };
-        #line oneshot #action {As the chest opens, panic washes over you!} {
-            #if {"$guild" == "juggernaut"} {
-                checkStrategy {mechwarrior} {support defend};
-            };
-            kill amalgamation;
-        } {1};
-    };
-} {1};
+};
 
 #action {As you land the final blow upon the mimic} {
     #delay 10 {
-        #if {"$zodiac_portalVnum" != ""} {portal};
-        ..;
+        #if {"$zodiac_portalVnum" != ""} {portal;#map goto $zodiac_portalVnum};
+        .unpause;glance;
     };
 } {1};
 
@@ -207,15 +181,25 @@ touch demon rune;
     #if {"$toggle_portal_room_empty" == "1"} {
         #var toggle_portal_room_empty 0;
         portal;
-        ..;
+        #map goto $zodiac_portalVnum;
+        .unpause;glance;
     };
 } {1};
 
+#NOP -- The colossus can stomp in during a fight. Hold the bot and wait for that fight to end,;
+#NOP -- then go after the colossus;
 #action {A COLOSSAL MONSTROSITY STOMPS INTO VIEW} {
     .pause;
-    #delay 6 {
-        .unpause;
-    };
+    #ticker colossusWait {
+        #if !$incombat {
+            #unticker colossusWait;
+            kill colossus;
+            #delay 6 {
+                .unpause;
+                glance;
+            };
+        };
+    } {1};
 } {1};
 
 #action {You are blind.} {
@@ -223,121 +207,64 @@ touch demon rune;
 } {1};
 
 #action {Sight returns to your eyes, darkness becomes light again.} {
-    ..;
+    .unpause;glance;
 } {1};
 
 #action {^The warrior deftly disarms you!$} {
-    wield rod;
+    .rewield;
 } {1};
 
+#nop -- chest actions below have been disabled until further notice;
 #alias .chest_action {
     .pause;
     examine chest;
     search chest;
-    #echo {chest found}
+    #echo {chest found};
+    #delay 2 {.unpause;glance};
+};
+
+#alias .zodiac_check_chest_room {
+    #if {$bot[foundmob]} {
+        .unpause;
+        .determineBotAction;
+    } {
+        #unact {%1};
+        .chest_action;
+    };
 };
 
 #action {You find some gold coins in the chest!} {get coins;exa chest} {1};
 
-#action {Your vision becomes blurry. While your surroundings are intriguing, your} {..} {1};
+#action {Your vision becomes blurry. While your surroundings are intriguing, your} {.unpause;glance} {1};
 
-#action {The Treasury \(w,se\)} {#if {$bot[foundmob] == 1} {return};#unact {The Treasury \(w,se\)};.chest_action} {1};
-#action {Chamber of treasure \(s,ne\)} {#if {$bot[foundmob] == 1} {return};#unact {Chamber of treasure \(s,ne\)};.chest_action} {1};
-#action {Monk's Dormitory \(w,s,nw,ne\)} {#if {$bot[foundmob] == 1} {return};#unact {Monk's Dormitory \(w,s,nw,ne\)};.chest_action} {1};
-#action {Chamber of the chest \(e,sw\)} {#if {$bot[foundmob] == 1} {return};#unact {Chamber of the chest \(e,sw\)};.chest_action} {1};
-#action {Explorer's Lounge \(e,sw\)} {#if {$bot[foundmob] == 1} {return};#unact {Explorer's Lounge \(e,sw\)};.chest_action} {1};
+#nop #action {The Treasury \(w,se\)} {.pause;#delay .3 {.zodiac_check_chest_room {The Treasury \(w,se\)}}} {1};
+#nop #action {Chamber of treasure \(s,ne\)} {.pause;#delay .3 {.zodiac_check_chest_room {Chamber of treasure \(s,ne\)}}} {1};
+#nop #action {Monk's Dormitory \(w,s,nw,ne\)} {.pause;#delay .3 {.zodiac_check_chest_room {Monk's Dormitory \(w,s,nw,ne\)}}} {1};
+#nop #action {Chamber of the chest \(e,sw\)} {.pause;#delay .3 {.zodiac_check_chest_room {Chamber of the chest \(e,sw\)}}} {1};
+#nop #action {Explorer's Lounge \(e,sw\)} {.pause;#delay .3 {.zodiac_check_chest_room {Explorer's Lounge \(e,sw\)}}} {1};
 
-#alias {.zodiac_resume_normal} {
-    #var bot[zodiac_bt] 0;
-    #var bot[zodiac_purge_kill] 0;
-    .unpause;
-    ..;
-};
-
-#alias {.zodiac_resume_backtrack} {
-    .pause;
-    glance;
-    #delay 2 {.zodiac_after_glance};
-};
-
-#alias {.zodiac_physical_backstep} {
-    #if {"$bot[zodiac_bt]" != "1"} {#return};
-    #if {$bot[step] <= 1} {#return};
-    #math {_zidx} {$bot[step] - 1};
-    #if {$_zidx < 1} {#return};
-    #list {bot[steps]} {get} {$_zidx} {zodiac_tok};
-    #format {zodiac_tok} {%p} $zodiac_tok;
-    #map get roomvnum zodiac_curv;
-    #if {"$zodiac_tok" == "u" && "$zodiac_curv" != "$bot[start_vnum]"} {
-        .zodiac_resume_normal;
-        #return;
-    };
-    #switch {"$zodiac_tok"} {
-        #case {"n"} {#send s};
-        #case {"s"} {#send n};
-        #case {"e"} {#send w};
-        #case {"w"} {#send e};
-        #case {"ne"} {#send sw};
-        #case {"nw"} {#send se};
-        #case {"se"} {#send nw};
-        #case {"sw"} {#send ne};
-        #case {"u"} {#send d};
-        #case {"d"} {#send u};
-        #case {"enter"} {#send out};
-        #case {"out"} {#send enter};
-        #case {"portal"} {#send portal};
-        #case {"swim"} {#send swim};
-        #case {"light"} {#nop};
-        #default {
-            #var bot[zodiac_bt] 0;
-            .unpause;
-            #showme {Zodiac backstep unknown token $zodiac_tok};
-            ..;
-        };
-    };
-    #if {"$bot[zodiac_bt]" == "1"} {
-        #math {bot[step]} {$bot[step] - 1};
-        #var {bot[walk]} {0};
-    };
-};
-
-#alias {.zodiac_after_glance} {
-    #if {"$bot[zodiac_bt]" != "1"} {#return};
-    #map get roomvnum zodiac_curv;
-    #if {"$zodiac_curv" == "$bot[start_vnum]"} {
-        .zodiac_resume_normal;
-        #return;
-    };
-    #if {$bot[foundmob]} {
-        #if {"$mob[target]" == "soul" || "$mob[target]" == "colossus" || "$mob[target]" == "mimic"} {
-            #var bot[zodiac_purge_kill] 1;
-            .unpause;
-            .determineBotAction;
-        } {
-            #var bot[zodiac_bt] 0;
-            .unpause;
-            .determineBotAction;
-        };
-    } {
-        #if {$bot[step] <= 1} {
-            #showme {Zodiac: celestial backtrack found no listed mob};
-            .zodiac_resume_normal;
-        } {
-            .pause;
-            .zodiac_physical_backstep;
-            #delay .3 {glance};
-            #delay 2 {.zodiac_after_glance};
-        };
-    };
-};
-
+#NOP -- A celestial left alive on this level blocks the way out. The map already moved, so undo it, back up to that;
+#NOP -- step and pause. Once the celestial is dead, .. sends the same step again;
 #action {^You cannot leave while there are still celestials present on this level.$} {
-    #var bot[zodiac_bt] 1;
-    .pause;
-    mapUndo;
-    #delay .3 {glance};
-    #delay 2 {.zodiac_after_glance};
+    #map undo;
+    #math bot[step] {$bot[step] - 2};
+    #var bot[reverse] 1;
+    #echo {<fff>A celestial is still alive on this level...Reversing course.<088>};
 } {1};
+
+#NOP -- Keep from autolooping if you lost the key somehow;
+#NOP -- An early unlock right after Warrior of the Rat dies can say this too (common/areas/celestial_zodiacs.tin),;
+#NOP -- and that one is not the walk into the door, so it is let go;
+#action {You do not have the proper key.} {
+    .zodiac_key_skip_check;
+    #if {!$zodiac_key_skip} {
+        #math bot[step] {$bot[step] + 2};
+    };
+} {1};
+
+#NOP -- The last step (swim) takes a few rounds to come out at the Threshold of Destiny, so the bot finishes;
+#NOP -- there, not as soon as it sends the swim (see .botFinishWait in common/bot/generic.tin);
+#var bot_finish_on {Type 'help dungeons' for details.};
 
 #class {bot} {close};
 #read common/bot/generic.tin;

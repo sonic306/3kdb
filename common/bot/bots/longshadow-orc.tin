@@ -10,5 +10,7 @@
 #list botmobs clear;
 #list botmobs add {{{long} {Orc %*} {target} {orc}}};
 
+#NOP -- A mob that wanders off before the kill reaches it is handled in common/bot/generic.tin (There is no <mob> here);
+
 #class {bot} {close}
 #read common/bot/generic.tin

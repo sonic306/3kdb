@@ -1,0 +1,218 @@
+#class {zelligar} {kill};
+#class {zelligar} {open};
+
+#var zel_headband_have 0;
+
+#NOP -- Zelligar's Castle: the zelligars and zelligars-golems bots need three things they pick up on the way.;
+#NOP -- search shelf (6588) knocks down the Gloves of Acid Protection, which let you take the brass key from the acid pool (6579).;
+#NOP -- The brass key opens the door at the end of the hidden passage east of the gloves room, into Erig's room (6620).;
+#NOP -- The small iron key from Erig's room opens the door west of 6621, to the part of the castle where Zelligar lives.;
+#NOP -- Each one is kept when it is picked up, so the corpse actions after a golem kill don't bag it.;
+#NOP -- Each is let go once its door is behind you, or when the bot stops (.zel_release), then it goes to your bags like loot.;
+#NOP -- The game only takes gloves and key for them (not brass or iron), words other things you keep share.;
+#NOP -- A word finds the newest one first, so each is kept right after it is picked up.;
+#NOP -- The brass key is let go before the iron key is picked up.;
+#NOP -- The unkeep is checked too. If the game names something else, that is kept again at once (.zel_letgo).;
+
+#NOP -- toggle zel_headband (on by default): the headband is picked up and kept after Zelligar dies, with a bot running or not.;
+#NOP -- It binds on pickup, so the corpse actions leave it on the floor.;
+
+#NOP -- The shelf only gives the gloves once a reset. When they aren't there, keep gloves still keeps a pair you carry.;
+#NOP -- Your bags are left alone.;
+#NOP -- .zel_headband_check: looks for a headband on you. A second one explodes the moment you hold it, so it is left on the floor.;
+#NOP -- Some guilds' inventory rows have no count in front. The same name on the floor has no space in front, so it isn't counted.;
+#alias {.zel_headband_check} {
+    #var zel_headband_have 0;
+    #class {zel_headband_check} {kill};
+    #class {zel_headband_check} {open};
+    #action {{^\s+(?:\d+\s+)?\*?Zelligar's Headband }} {#var zel_headband_have 1} {1};
+    #class {zel_headband_check} {close};
+    #send {i};
+    #delay {zel_headband_check} {#class {zel_headband_check} {kill}} {5};
+};
+
+#NOP -- A get all leaves the headband behind and says Skipping, since it binds on pickup. That line picks it up at once.;
+#NOP -- It works with a bot running or not, and while golems are still fighting you.;
+#NOP -- Priority 1, because the item checker (common/eq/item_checker.tin) reads the same line and only one action fires per line.;
+#action {^Skipping: Zelligar's Headband %* will bind on pickup.$} {
+    .zel_headband_skipped;
+} {1};
+
+#NOP -- The two bots that fight Zelligar looked for a headband on you when they got the gloves. Without them it is looked for now.;
+#NOP -- When you have one already, the next lines in 5 minutes don't look again.;
+#var zel_headband_busy 0;
+#var zel_headband_told 0;
+#alias {.zel_headband_skipped} {
+    #if {"$toggles[zel_headband]" == "0" || "$zel_headband_busy" == "1"} {
+        #return;
+    };
+    #map get roomarea zel_area;
+    #if {"$zel_area" != "Zelligar's Castle"} {
+        #return;
+    };
+    #var zel_bot 0;
+    #if {"$bot[active]" == "1"} {
+        #if {"$bot[alias]" == "zelligars" || "$bot[alias]" == "zelligars-headband"} {
+            #var zel_bot 1;
+        };
+    };
+    #if {$zel_bot} {
+        #if {"$zel_headband_have" == "0"} {
+            .zel_headband_take;
+        };
+        #return;
+    };
+    #format zel_now {%T};
+    #math zel_now {$zel_now - $zel_headband_told};
+    #if {$zel_now < 300} {
+        #return;
+    };
+    #var zel_headband_busy 1;
+    #class {zel_headband_wait} {kill};
+    #class {zel_headband_wait} {open};
+    #action {^There is no reason to 'zel_iend' here.$} {
+        #line gag;
+        .zel_headband_checked;
+    } {1};
+    #class {zel_headband_wait} {close};
+    .inv_quiet;
+    .zel_headband_check;
+    #send {zel_iend};
+    #delay {zel_headband_wait} {
+        #class {zel_headband_wait} {kill};
+        #var zel_headband_busy 0;
+        #echo {<faa>Zelligar: couldn't read your inventory, so his headband stays here.<088>};
+    } {8};
+};
+
+#alias {.zel_headband_checked} {
+    #undelay {zel_headband_wait};
+    #undelay {zel_headband_check};
+    #class {zel_headband_check} {kill};
+    #class {zel_headband_wait} {kill};
+    #var zel_headband_busy 0;
+    #if {"$zel_headband_have" == "1"} {
+        #format zel_headband_told {%T};
+        #echo {<ffa>Zelligar: you have his headband already, a second one would explode, so it stays here.<088>};
+        #return;
+    };
+    .zel_headband_take;
+};
+
+#NOP -- .zel_headband_take: off the floor, or out of the corpse for those who loot with get all from corpse.;
+#NOP -- zel_headband_have is 2 once it is kept, so the bot's own pickup step has nothing left to do;
+#alias {.zel_headband_take} {
+    #line oneshot {#action {^You keep Zelligar's Headband%*} {#var zel_headband_have 2} {1}};
+    get headband;
+    get headband from corpse;
+    keep headband;
+    #delay {zel_headband_take} {#unaction {^You keep Zelligar's Headband%*}} {5};
+};
+
+#alias {.zel_gloves_get} {
+    #if {"$toggles[zel_headband]" != "0"} {
+        .zel_headband_check;
+    };
+    search shelf;
+    get gloves;
+    #line oneshot {#action {^You keep Gloves of Acid Protection.$} {#var zel_kept[gloves] 1} {1}};
+    keep gloves;
+    #delay {zel_keep_gloves} {#unaction {^You keep Gloves of Acid Protection.$}} {5};
+};
+
+#NOP -- At the acid pool. The gloves have done their job once the brass key is out;
+#alias {.zel_brass_get} {
+    get key;
+    #line oneshot {#action {^You keep %?A small brass key.$} {#var zel_kept[brass] 1} {1}};
+    keep key;
+    #delay {zel_keep_brass} {#unaction {^You keep %?A small brass key.$}} {5};
+    #if {"$zel_kept[gloves]" == "1"} {
+        .zel_letgo {gloves} {Gloves of Acid Protection};
+        #var zel_kept[gloves] 0;
+    };
+};
+
+#NOP -- .zel_gloves_check is sent with the step into the acid pool, and the inventory rows come before the room line.;
+#NOP -- By the next step .zel_brass_checked knows whether the gloves are carried. Kept rows start with a *.;
+#NOP -- Priority 1, because other actions can read inventory rows too and only one action fires per line.;
+#alias {.zel_gloves_check} {
+    #var zel_gloves_seen 0;
+    #action {^%s%d %?Gloves of Acid Protection.$} {#var zel_gloves_seen 1} {1};
+    i;
+    #delay {zel_gloves_check} {#unaction {^%s%d %?Gloves of Acid Protection.$}} {5};
+};
+
+#NOP -- At the acid pool: without the gloves the bot stops here. With them it gets the brass key and walks on east;
+#alias {.zel_brass_checked} {
+    #if {"$zel_gloves_seen" != "1"} {
+        #echo {<faa>Zelligar: no Gloves of Acid Protection in your inventory, the bot stops at the acid pool.<088>};
+        .stop;
+    } {
+        .zel_brass_get;
+        e;
+    };
+};
+
+#NOP -- Leaving Erig's room. The brass key opened his door and goes first, the iron key is for the door west of 6621;
+#alias {.zel_iron_get} {
+    #if {"$zel_kept[brass]" == "1"} {
+        .zel_letgo {key} {A small brass key};
+        #var zel_kept[brass] 0;
+    };
+    get key;
+    #line oneshot {#action {^You keep %?A small iron key.$} {#var zel_kept[iron] 1} {1}};
+    keep key;
+    #delay {zel_keep_iron} {#unaction {^You keep %?A small iron key.$}} {5};
+};
+
+#alias {.zel_iron_letgo} {
+    #if {"$zel_kept[iron]" == "1"} {
+        .zel_letgo {key} {A small iron key};
+        #var zel_kept[iron] 0;
+    };
+};
+
+#NOP -- .zel_letgo <word> <name>: unkeep <word>. The first item the game finds by that word may be another one you keep.;
+#NOP -- When the unkeep line names something else, keep <word> finds that same item again and keeps it.;
+#alias {.zel_letgo} {
+    #var zel_letgo_word {%1};
+    #var zel_letgo_name {%2};
+    #line oneshot {#action {^You unkeep %%1.$} {
+        #if {"%%1" != "$zel_letgo_name"} {
+            #echo {<faa>Zelligar: unkeep $zel_letgo_word hit %%1, keeping it again.<088>};
+            keep $zel_letgo_word;
+        };
+    } {1}};
+    unkeep $zel_letgo_word;
+    #delay {zel_letgo} {#unaction {^You unkeep %%1.$}} {5};
+};
+
+#NOP -- Zelligar's room, after the fight;
+#alias {.zel_headband} {
+    #if {"$zel_headband_have" == "2"} {
+        #return;
+    };
+    #if {"$zel_headband_have" == "1"} {
+        #echo {<ffa>Zelligar: you have his headband already, a second one would explode, so it stays here.<088>};
+        #return;
+    };
+    #if {"$toggles[zel_headband]" != "0"} {
+        .zel_headband_take;
+    };
+};
+
+#NOP -- The bot ended (finish or .stop, bot_release in common/bot/generic.tin): let go what it kept this run;
+#alias {.zel_release} {
+    #if {"$zel_kept[gloves]" == "1"} {
+        .zel_letgo {gloves} {Gloves of Acid Protection};
+    };
+    #if {"$zel_kept[brass]" == "1"} {
+        .zel_letgo {key} {A small brass key};
+    };
+    #if {"$zel_kept[iron]" == "1"} {
+        .zel_letgo {key} {A small iron key};
+    };
+    #var zel_kept {};
+};
+
+#class {zelligar} {close};

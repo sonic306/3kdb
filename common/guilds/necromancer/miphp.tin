@@ -109,6 +109,10 @@
 	#list temp add {<dda>╚═ \e[36mSouls:\e[37m$souls_string  \e[36mSoulbind:\e[37m$soulbind_string  \e[36mSkullfire:\e[37m$skullfire_string  \e[36mCU:\e[37m$conjure_undead_string  \e[36mUG:\e[37m$unholy_ground_string\e[0m<088>};
 
 
+	#if {"$toggles[circle_tracker]" == "1"} {
+		#list temp add {$circle_tracker[hpbar]};
+	};
+
 	#var hpbar[prompt] $temp;
 }
 

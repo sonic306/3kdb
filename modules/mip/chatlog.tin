@@ -28,26 +28,63 @@
 		#list chat[${chatCategory}] del 1;
 	};
 	#list chat[${chatCategory}] ins -1 ${discordText};
-	#math chat[unread][${chatCategory}] {$chat[unread][${chatCategory}] + 1};
+	#NOP -- Your own tells, emotes and channel lines go in the list but are not unread and do not light the header;
+	#NOP -- Back to general so the draw_chat that follows has no category to light;
+	#if {$chat[outgoing]} {
+		#var chatCategory general;
+	} {
+		#math chat[unread][${chatCategory}] {$chat[unread][${chatCategory}] + 1};
+	};
+};
+
+#NOP -- .chatOutgoing <name>: sets chat[outgoing] to 1 when the name is you (or You), otherwise 0;
+#NOP -- Callers set it right before posting and set it back to 0 right after;
+#alias .chatOutgoing {
+	#format _chat_out_name {%l} {%0};
+	#format _chat_out_me {%l} {$user_cap};
+	#if {"$_chat_out_name" == "$_chat_out_me" || "$_chat_out_name" == "you"} {#var chat[outgoing] 1} {#var chat[outgoing] 0};
+};
+#var chat[outgoing] 0;
+
+#NOP -- .discord_note <hook> <text>: posts a NOTE to its own channel, webhook[url][<hook>], and postDiscord copies it to general.;
+#NOP -- Without a webhook of its own it goes to general only, and with neither it goes nowhere.;
+#alias {.discord_note} {
+	#if {&webhook[url][%1]} {
+		#var discordChannel $webhook[url][%1];
+		postDiscord %2;
+	};
+	#elseif {&webhook[url][general]} {
+		#var discordChannel $webhook[url][general];
+		postDiscord %2;
+	};
 };
 
 #alias postDiscord {
 	#NOP -- first paramater is webook destination, second is payload;
 	#var payload @sanitizePayload{%0};
 
-	#if {"$discordChannel" != "$webhook[url][general]"} {
-		#list payloadStack add {{{channel} {$discordChannel} {payload} {$payload}}};
+	#list payloadStack add {{{channel} {$discordChannel} {payload} {$payload}}};
+	#if {&webhook[url][general] && "$discordChannel" != "$webhook[url][general]"} {
+		#list payloadStack add {{{channel} {$webhook[url][general]} {payload} {$payload}}};
 	};
-	#list payloadStack add {{{channel} {$webhook[url][general]} {payload} {$payload}}};
 	
 
 	#NOP -- Update scripts/discordPost.py to where the python file is located, this depends on the root that;
 	#NOP -- tintin is being called from;	
+	#NOP -- The post runs in the background so a big batch doesn't hang the client. Each batch gets;
+	#NOP -- its own file (the script deletes it), and errors go to $discordDir/discordPost.log;
+	#NOP -- Each message is written as one line, channel <tab> text, with #line log (no shell, no JSON);
+	#NOP -- here), and the script builds the JSON, so quotes, backslashes and the like can't break a batch;
 	#delay sendPayload {
-		#line json payloadStack {#var payloadStackJson &0};
-		#script {result} {echo '{$payloadStackJson}' > logs/$sysUser/discordTmp.txt};
-		#script {result} {python3 scripts/discordPost.py logs/$sysUser/discordTmp.txt};
-		#if $debug[discord] {#echo {Discord result: $result}};
+		#format discordFile {$discordDir/discordTmp-%U.txt};
+		#format discordTab {%a} {9};
+		#loop 1 &payloadStack[] discordIdx {
+			#var discordLine {$payloadStack[$discordIdx][payload]};
+			#replace discordLine {$discordTab} { };
+			#line log {$discordFile} {$payloadStack[$discordIdx][channel]$discordTab$discordLine};
+		};
+		#system {python3 scripts/discordPost.py $discordFile >> $discordDir/discordPost.log 2>&1 &};
+		#if $debug[discord] {#echo {Discord: posting in the background, errors in $discordDir/discordPost.log}};
 		#list payloadStack clear;
 	} {10};
 };
@@ -58,37 +95,32 @@
 #VAR ignoreEmotes {small %* sighs;pauses for a moment;finishes his performance with a bow.;cracks his knuckles and gets ready to play for;performs a rather incomprehensible action on the corpse.;wounds close rapidly.;whinnies as;rubs its head on;face as he pats him on the neck.;That hurt!;cries 'OW;takes a deep breath;takes a breath;ceases his performance;briefly closes his eyes;wraps his arms around;bows and bids you;reaches into a small pouch and draws forth a small pearl, black as the darkest night.; appears slightly drained.; spirit of the beast leaves your body, slightly weakening you.;is afk:;malicious attacks fade.;fills his glass with water from his pitcher.;drinks from his glass of water.;fills her glass with water from her pitcher.;drinks from her glass of water.;grovels shamelessly;collects %* coins, then hands you %*.;shell of energy flickers slighty around %*};
 #VAR ignoreMisc {Gen-Notify;All gold divvied;GOLD divvy called by;Path to find me is:};
 
+#NOP -- A stored backslash pair (one backslash from the game), see .mipProcessCAA;
+#format _mipBackslash {%a} {92};
+#var mipBackslashPair {$_mipBackslash$_mipBackslash$_mipBackslash$_mipBackslash};
+
 #NOP -- Get system user name to log to;
 #script {sysUser} {whoami};#var sysUser $sysUser[1];
 
+#NOP -- Chat logs go to logs/<system user>/chatlogs/<date>.log, and the Discord post files (temp batches,;
+#NOP -- discordPost.log for errors, and the lock) to logs/<system user>/discord/. #line log can't make a folder,;
+#NOP -- so they're made here;
+#var chatlogDir {logs/$sysUser/chatlogs};
+#var discordDir {logs/$sysUser/discord};
+#script {chatlog_tmp} {mkdir -p '$chatlogDir' '$discordDir'};
+
 #function sanitizePayload {
-	#NOP -- Function to remove potentially problematic characters from the payload;
-	#NOP -- Maybe we can replace these with char or ascii representations to pass the desired character;
-	#var tempString {%0};
-	#replace tempString {#} {};
-	#replace tempString {$} {};
-	#replace tempString {*} {};
-	#replace tempString {;} {};
-	#replace tempString {"} {};
-	#replace tempString {`} {};
-	#replace tempString {'} {};
-	#replace tempString {"} {};
-	#replace tempString {\} {};
-	#replace tempString {/} {};
-	#replace tempString {(} {[};
-	#replace tempString {)} {]};
-	#replace tempString {-} {_};
-	#replace tempString {<} {[};
-	#replace tempString {>} {]};
-	#replace tempString {&} { and };
-	#replace tempString {|} { or };
-    #line strip #var {_santized_payload} {$tempString};
-    #return $_santized_payload;
+	#NOP -- Discord posts no longer go through JSON or a shell here (see sendPayload), so the text is;
+	#NOP -- kept as is apart from color codes. discordPost.py escapes Discord formatting and blocks pings;
+	#line strip #var {_santized_payload} {%0};
+	#return $_santized_payload;
 };
 
 #function ansiStrip {
     #line strip #var tempString {%0};
-    #replace {tempString} {\;} {};
+    #NOP -- A semicolon in chat text would split it into commands (text after it could be sent to the game),;
+    #NOP -- so swap it for the look-alike U+FF1B. discordPost.py turns it back into a semicolon;
+    #replace {tempString} {\;} {\uFF1B};
     #return {$tempString};
 };
 
@@ -130,6 +162,8 @@
 	#var tmpCommHM 0;
 
 	#var tmpProcessComm 1;
+	#NOP -- toggle sound_chat plays a sound for every channel line (common/sounds.tin);
+	.sound chat;
 	#switch {"$tmpCommLine"} {
 		#NOP -- Some of these might be guild lines, if they are update to the guild below;
 		#case {"Auction"}      	  	{#var {commcol} {${theme[chatcolor][auction]}}};
@@ -312,7 +346,19 @@
 		#var {mip[comm][command]}	{&2};
 		#var {mip[comm][line]}		{&3};
 		#var {mip[comm][source]}	{&4};
-		#var {mip[comm][data]}		{@ansiStrip{&5}};
+		#NOP -- TinTin stores each backslash as two and later steps drop it, so swap each for the;
+		#NOP -- look-alike U+FF3C before cleaning up (discordPost.py turns it back into a backslash);
+		#NOP -- Braces are stored as backslash-x7B/x7D and turn back into real ones in ansiStrip, where one;
+		#NOP -- without its pair moved to the end of the line or broke it, so they become U+FF5B/U+FF5D too;
+		#var {mip[comm][data]}		{&5};
+		#replace {mip[comm][data]} {$mipBackslashPair} {\uFF3C};
+		#replace {mip[comm][data]} {\\x7B} {\uFF5B};
+		#replace {mip[comm][data]} {\\x7D} {\uFF5D};
+		#NOP -- ansiStrip would also expand variables named in the text (a dollar sign and PASSWORD became your;
+		#NOP -- password), so dollars become U+FF04: first the escaped one TinTin stores before a name, then any other;
+		#replace {mip[comm][data]} {$_mipBackslash$_mipBackslash$_mipBackslash$} {\uFF04};
+		#replace {mip[comm][data]} {$_mipBackslash$} {\uFF04};
+		#var {mip[comm][data]}		{@ansiStrip{$mip[comm][data]}};
 
 		#format {timestamp} {%t} {<108>[<268>%H<108>:<268>%M<108>]<088> };
 		#format {datestamp} {%t} {%Y-%m-%d.log};
@@ -340,8 +386,9 @@
 
 			#NOP if it's the same as the last line, do nothing to prevent spam;
 			#if {"$mip[comm][cdata]" != "$lastData"} {
-				#line log {logs/$sysUser/$datestamp} {$timestamp\};
-				#line log {logs/$sysUser/$datestamp} {$mip[comm][cdata]};
+				#line log {$chatlogDir/$datestamp} {$timestamp\};
+				#line log {$chatlogDir/$datestamp} {$mip[comm][cdata]};
+				.chatOutgoing {$mip[comm][source]};
 				_mip_chat_sender_blacklisted;
 				#if {$_mip_blacklist_hit == 1} {
 					#NOP Blacklisted: still log and Discord, only skip chat window;
@@ -351,10 +398,34 @@
 				} {
 					update_chat {$mip[comm][cdata]};
 				};
+				#var chat[outgoing] 0;
 			};
 		};
 	};
 };
+
+#NOP -- The explorer channel (Exp) comes as a plain game line, not through MIP,;
+#NOP -- so it is put in the chat window, the chat log and Discord general here like the other channel lines.;
+#action {^%w (Exp): %*$} {
+	#var discordChannel $webhook[url][general];
+	#var chatCategory general;
+	#var mip[comm][source] {%1 (Exp)};
+	#var mip[comm][data] {%2};
+	#format {datestamp} {%t} {%Y-%m-%d.log};
+	#format {timestamp} {%t} {<108>[<268>%H<108>:<268>%M<108>]<088> };
+	#line log {$chatlogDir/$datestamp} {$timestamp\};
+	#line log {$chatlogDir/$datestamp} {<178>%1 (Exp):<099> %2};
+	.sound chat;
+	.chatOutgoing {%1};
+	_mip_chat_sender_blacklisted;
+	#if {$_mip_blacklist_hit == 1} {
+		#var discordText ${mip[comm][source]}: ${mip[comm][data]};
+		#if {$discordPost && !$mipgag} {postDiscord ${discordText}};
+	} {
+		update_chat {<178>%1 (Exp):<099> %2};
+	};
+	#var chat[outgoing] 0;
+} {2};
 
 #NOP ***** 2 Way Communication (Tell/Emote) *****;
 
@@ -366,7 +437,7 @@
 #action {^You tell %w:} {#var chat[act_tell][from] $userCap};
 
 #NOP -- Linktells;
-#action {^%w LTs \(%*\)} {#var chat[act_tell][from] %1;#delay 10 {#unvar chat[act_tell][from]}} {2};
+#action {^%w LTs \(%*\)} {#var chat[act_tell][from] %1;.sound_only tell;#delay 10 {#unvar chat[act_tell][from]}} {2};
 
 #NOP -- Jedi think;
 #action {^%w thinks . o O \(  %* \)} {
@@ -379,7 +450,10 @@
 		#var discordText ${mip[comm][source]}: ${mip[comm][data]};
 		#if {$discordPost && !$mipgag} {postDiscord ${discordText}};
 		#if {"$chatCategory" != "general"} {postChatCategory};
-	} {update_chat <178>$mip[comm][source]<088>: $mip[comm][data]};
+	} {
+		update_chat <178>$mip[comm][source]<088>: $mip[comm][data];
+		.sound_only tell;
+	};
 	#delay 10 {#unvar chat[act_tell][from]};
 } {2};
 
@@ -387,12 +461,14 @@
 #action {^You project to %w: %*} {
 	#var mip[comm][twoway] {to};
 	#var mip[comm][data] {%2};
+	#var chat[outgoing] 1;
 	_mip_chat_sender_blacklisted;
 	#if {$_mip_blacklist_hit == 1} {
 		#var discordText ${mip[comm][source]}: ${mip[comm][data]};
 		#if {$discordPost && !$mipgag} {postDiscord ${discordText}};
 		#if {"$chatCategory" != "general"} {postChatCategory};
 	} {update_chat <178>To %1<088>: $mip[comm][data]};
+	#var chat[outgoing] 0;
 } {2};
 
 #NOP -- Fremen bat;
@@ -406,7 +482,10 @@
 		#var discordText ${mip[comm][source]}: ${mip[comm][data]};
 		#if {$discordPost && !$mipgag} {postDiscord ${discordText}};
 		#if {"$chatCategory" != "general"} {postChatCategory};
-	} {update_chat <178>$mip[comm][source]<088>: $mip[comm][data]};
+	} {
+		update_chat <178>$mip[comm][source]<088>: $mip[comm][data];
+		.sound_only tell;
+	};
 	#delay 10 {#unvar chat[act_tell][from]};
 } {2};
 
@@ -420,10 +499,108 @@
 		#var discordText ${mip[comm][source]}: ${mip[comm][data]};
 		#if {$discordPost && !$mipgag} {postDiscord ${discordText}};
 		#if {"$chatCategory" != "general"} {postChatCategory};
-	} {update_chat <178>$mip[comm][source]<088>: $mip[comm][data]};
+	} {
+		update_chat <178>$mip[comm][source]<088>: $mip[comm][data];
+		.sound_only tell;
+	};
 	#delay 10 {#unvar chat[act_tell][from]};
 } {2};
 
+#nop -- These are for capturing tells and linktells that are being sent to your alts and then to your current online character;
+#nop -- These tells wont show up in tellhist either so youl have to see it via chat window, discord, and logs;
+
+#NOP -- Number of characters per line before the game wraps a long tell or LT onto the next line, used to tell when a message continues;
+#var chat[altWrap] 77;
+
+#NOP -- Alt tell header: arms a one-shot catch for the very next tell line so spam tells and normal MIP tells are never captured;
+#action {^Tell coming in via %w:} {
+	#unvar chat[alt];
+	#var chat[alt][type] {Tell};
+	#var chat[alt][via] {%1};
+	#line oneshot {#action {^%w tells you: %+} {
+		#var chat[alt][from] {%%1};
+		#var chat[alt][data] {%%2};
+		#var chat[alt][line] {%%0};
+		.altTellNext;
+	} {1}};
+	#delay {altTellExpire} {#unaction {^%w tells you: %+};#unvar chat[alt]} {3};
+} {2};
+
+#NOP -- Alt LT header: arms one-shot catches for the LT sender line and the LT text line so only the linktell that follows is captured;
+#action {^LT coming in via %w:} {
+	#unvar chat[alt];
+	#var chat[alt][type] {LT};
+	#var chat[alt][via] {%1};
+	#line oneshot {#action {^%w LTs \(%+\)} {
+		#var chat[alt][from] {%%1};
+	} {1}};
+	#line oneshot {#action {^%+LT: %+} {
+		#var chat[alt][data] {%%2};
+		#var chat[alt][line] {%%0};
+		.altTellNext;
+	} {1}};
+	#delay {altTellExpire} {#unaction {^%w LTs \(%+\)};#unaction {^%+LT: %+};#unvar chat[alt]} {3};
+} {2};
+
+#NOP -- Wrap check: a line near the wrap width may carry on, so catch the next line if it does, otherwise send the finished tell;
+#alias {.altTellNext} {
+	#format chat[alt][len] {%L} {$chat[alt][line]};
+	#math chat[alt][room] {$chat[altWrap] - $chat[alt][len]};
+	#if {$chat[alt][room] <= 20} {
+		#line oneshot {#action {^%+$} {
+			#if {&chat[alt][type]} {
+				#var chat[alt][line] {%%0};
+				.altTellMore;
+			};
+		} {9}};
+		#delay {altTellFlush} {.processAltTell} {0.4};
+	} {
+		.processAltTell;
+	};
+};
+
+#NOP -- Wrap join: if the next line starts with a word that could not fit on the last one, it is a continuation, so add it and check again;
+#alias {.altTellMore} {
+	#format chat[alt][more] {%p} {$chat[alt][line]};
+	#regex {$chat[alt][more]} {^%S} {#var chat[alt][first] {&0}};
+	#format chat[alt][firstlen] {%L} {$chat[alt][first]};
+	#math chat[alt][need] {$chat[alt][len] + 1 + $chat[alt][firstlen]};
+	#if {$chat[alt][need] > $chat[altWrap]} {
+		#var chat[alt][data] {$chat[alt][data] $chat[alt][more]};
+		.altTellNext;
+	} {
+		.processAltTell;
+	};
+};
+
+#NOP -- Shared alt tell handler: runs the blacklist check, then sends to the chat window, tells discord and the log;
+#alias {.processAltTell} {
+	#undelay {altTellFlush};
+	#var mipgag 0;
+	#var discordChannel $webhook[url][tells];
+	#var chatCategory tells;
+	.tellhdrMark {alt $chat[alt][type] from $chat[alt][from] via $chat[alt][via]};
+	#var mip[comm][twoway] {from};
+	#var mip[comm][source] {$chat[alt][from]};
+	#var mip[comm][data] {$chat[alt][data]};
+	_mip_chat_sender_blacklisted;
+	#var altLabel {$chat[alt][type] via $chat[alt][via]};
+	#format {timestamp_save} {%t} {[%H:%M] };
+	#format {datestamp} {%t} {%Y-%m-%d.log};
+	#line log {$chatlogDir/$datestamp} {$timestamp_save\};
+	#line log {$chatlogDir/$datestamp} {<ead>$chat[alt][from] [$altLabel]<088>: $mip[comm][data]};
+	#var mip[comm][source] {$chat[alt][from] [$altLabel]};
+	#if {$_mip_blacklist_hit == 1} {
+		#var discordText ${mip[comm][source]}: ${mip[comm][data]};
+		#if {$discordPost && !$mipgag} {postDiscord ${discordText}};
+		#if {"$chatCategory" != "general"} {postChatCategory};
+	} {
+		update_chat <178>$chat[alt][from] <dab>[<fcc>$altLabel<dab>]<088>: $mip[comm][data];
+		.sound tell;
+	};
+	#unvar chat[alt];
+	#undelay {altTellExpire};
+};
 
 #NOP -- Capture says;
 #var captureSays 1;
@@ -445,9 +622,30 @@
 	#regex $tmpText {Brigga Bragga! Hizzie wizzie snizzie lizzie! CHOWDA CHOWDA CHOWDA!!!!} {#var logSay 0};
 	#regex $tmpText {Wizza Wazza! Da bibble for rizzle Wikkie Wakky Yakko Wakko and Dot!} {#var logSay 0};
 	#regex $tmpText {Very well... Let me get you over to a trainer} {#var logSay 0};
+	#NOP -- Priest blessings, any god and any target: Most powerful Galan... Grant our disciple, Byron the power of your divine blessing;
+	#regex $tmpText {Most powerful %*... Grant %*the power of your divine blessing} {#var logSay 0};
+};
+
+#NOP -- Logs the say held in tmpText1/tmpText2 (wrapped lines) for saySpeaker;
+#var saySpeaker {};
+#alias _sayLog {
+	#if {"${tmpText2}" !== ""} {
+		#var tmpText {$tmpText1 $tmpText2};
+	} {
+		#var tmpText $tmpText1;
+	};
+	#format tmpText {%p} {$tmpText};
+	#replace tmpText {  } { };
+	_testSayPattern;
+	#var tmpText @sanitizePayload{$tmpText};		
+	#if $logSay {update_chat <178>$saySpeaker says<088>: $tmpText};
+	#unaction {^{ {9}\S.*}$};
+	#var saySpeaker {};
 };
 
 #action {~\e[0m\e[36;1mYou say:\e[0m %*\e[0m} {
+	#NOP -- A say still waiting for its wrapped lines is logged now, before this one clears its text;
+	#if {"$saySpeaker" != ""} {#undelay {sayLog};_sayLog};
 	#unvar tmpTextHolder;
 	#unvar tmpText;
 	#unvar tmpText1;
@@ -455,29 +653,20 @@
 	#if $captureSays {
 		#if $toggles[chatlog_says] {
 			#format tmpText1 {%p} {%1};
-			#action {         %*} {
+			#action {^{ {9}\S.*}$} {
 				#format tmpTextHolder {%p} {%%1};
 				#cat tmpText2 { $tmpTextHolder};
 			} {1};
 			#replace tmpText1 {\n} { };
-			#delay .1 {
-				#if {"${tmpText2}" !== ""} {
-					#var tmpText {$tmpText1 $tmpText2};
-				} {
-					#var tmpText $tmpText1;
-				};
-				#format tmpText {%p} {$tmpText};
-				#replace tmpText {  } { };
-				_testSayPattern;
-				#var tmpText @sanitizePayload{$tmpText};		
-				#if $logSay {update_chat <178>$user_cap says<088>: $tmpText};
-				#unaction {         %*};
-			};
+			#var saySpeaker $user_cap;
+			#delay {sayLog} {_sayLog} {.1};
 		};
 	};
 } {2};
          
 #action {~\e[0m\e[36;1m%w says:\e[0m %*\e[0m} {
+	#NOP -- A say still waiting for its wrapped lines is logged now, before this one clears its text;
+	#if {"$saySpeaker" != ""} {#undelay {sayLog};_sayLog};
 	#unvar tmpTextHolder;
 	#unvar tmpText;
 	#unvar tmpText1;
@@ -489,24 +678,13 @@
 			#list players find {%i$tmpPlayer} tmpItem;
 			#if {$tmpItem} {
 				#format tmpText1 {%p} {%2};
-				#action {         %*} {
+				#action {^{ {9}\S.*}$} {
 					#format tmpTextHolder {%p} {%%1};
 					#cat tmpText2 { $tmpTextHolder};
 				} {1};
 				#replace tmpText1 {\n} { };
-				#delay .1 {
-					#if {"${tmpText2}" !== ""} {
-						#var tmpText {$tmpText1 $tmpText2};
-					} {
-						#var tmpText $tmpText1;
-					};
-					#format tmpText {%p} {$tmpText};
-					#replace tmpText {  } { };
-					_testSayPattern;
-					#var tmpText @sanitizePayload{$tmpText};		
-					#if $logSay {update_chat <178>$tmpPlayer says<088>: $tmpText};
-					#unaction {         %*};
-				};
+				#var saySpeaker $tmpPlayer;
+				#delay {sayLog} {_sayLog} {.1};
 			};
 		};
 	};
@@ -657,6 +835,14 @@
     #REGEX {$tempString} {~%w~screams, "Take that hoe!"} {#var mipgag 1};
     #REGEX {$tempString} {~The~rusty looking hoe that %w is wielding slips horribly from %w grip} {#var mipgag 1};
 
+	#NOP Rod gremlin rune, the mob's one emote after the imp (common/eq/rolm.tin sets the name);
+	#IF {"$rolm[gremlin_emote]" != ""} {
+		#REGEX {$tempString} {^%*~$rolm[gremlin_emote]~} {
+			#var mipgag 1;
+			#var rolm[gremlin_emote] {};
+		};
+	};
+
 	#NOP Zelligar's Headband;
 	#REGEX {$tempString} { stumbles in confusion as the headband hypnotizes } {#var mipgag 1};
 
@@ -667,9 +853,16 @@
 	#REGEX {%1} {{(.*)\~(.*)\~(.*)}} {
 		#IF {"&3" != "0"} {
 			#var lastData $mip[comm][data];
-			#var discordChannel $webhook[url][tells];
-			#var chatCategory tells;
-			#var mip[comm][data]	{@ansiStrip{&4}};
+			#NOP -- chatCategory is set to tells only in the branches below that post the message. Emotes that are not;
+			#NOP -- posted used to leave it on tells, so the next draw_chat lit the TELLS header with nothing new;
+			#NOP -- Keep backslashes, braces and dollars as look-alikes, see .mipProcessCAA;
+			#var mip[comm][data]	{&4};
+			#replace {mip[comm][data]} {$mipBackslashPair} {\uFF3C};
+			#replace {mip[comm][data]} {\\x7B} {\uFF5B};
+			#replace {mip[comm][data]} {\\x7D} {\uFF5D};
+			#replace {mip[comm][data]} {$_mipBackslash$_mipBackslash$_mipBackslash$} {\uFF04};
+			#replace {mip[comm][data]} {$_mipBackslash$} {\uFF04};
+			#var mip[comm][data]	{@ansiStrip{$mip[comm][data]}};
 			#var mip[comm][source]	{&3};
 			#var mip[comm][line]	{Tell};
 
@@ -685,9 +878,14 @@
 				#IF {"&2" == "x"} {
 					#NOP Message to another player;
 					#var mip[comm][twoway] {to};
-					#line log {logs/$sysUser/$datestamp} {$timestamp_save\};
-					#line log {logs/$sysUser/$datestamp} {<ead>To &3<088>: &4};
+					#var discordChannel $webhook[url][tells];
+					#var chatCategory tells;
+					.tellhdrMark {MIP BAB to flag=&2 source=&3 data=&4};
+					#line log {$chatlogDir/$datestamp} {$timestamp_save\};
+					#line log {$chatlogDir/$datestamp} {<ead>To &3<088>: &4};
+					#var chat[outgoing] 1;
 					update_chat <178>To $mip[comm][source]<088>: $mip[comm][data];
+					#var chat[outgoing] 0;
 				} {
 					#NOP Message from another player;
 					#NOP -- If the MIP data source matches the tell source registered by the action, we log the chat;
@@ -695,8 +893,11 @@
 					#if {"$mip[comm][source]" != ""} {
 						#if {$chat[log][emotes]} {
 							#var mip[comm][twoway] {from};
-							#line log {logs/$sysUser/$datestamp} {$timestamp_save\};
-							#line log {logs/$sysUser/$datestamp} {<ead>&3<088>: &4};
+							#var discordChannel $webhook[url][tells];
+							#var chatCategory tells;
+							.tellhdrMark {MIP BAB emote flag=&2 source=&3 data=&4};
+							#line log {$chatlogDir/$datestamp} {$timestamp_save\};
+							#line log {$chatlogDir/$datestamp} {<ead>&3<088>: &4};
 							_mip_chat_sender_blacklisted;
 							#if {$_mip_blacklist_hit == 1} {
 								#var discordText ${mip[comm][source]}: ${mip[comm][data]};
@@ -708,13 +909,16 @@
 								} {
 									update_chat <178>$mip[comm][source] + $chat[group]<088>: $mip[comm][data];
 								};
-								#bell;
+								.sound tell;
 							};
 						} {
 							#if {"$chat[act_tell][from]" == "$mip[comm][source]"} {
 								#var mip[comm][twoway] {from};
-								#line log {logs/$sysUser/$datestamp} {$timestamp_save\};
-								#line log {logs/$sysUser/$datestamp} {<ead>&3<088>: &4};
+								#var discordChannel $webhook[url][tells];
+								#var chatCategory tells;
+								.tellhdrMark {MIP BAB tell flag=&2 source=&3 tellaction=$chat[act_tell][from] data=&4};
+								#line log {$chatlogDir/$datestamp} {$timestamp_save\};
+								#line log {$chatlogDir/$datestamp} {<ead>&3<088>: &4};
 								_mip_chat_sender_blacklisted;
 								#if {$_mip_blacklist_hit == 1} {
 									#var discordText ${mip[comm][source]}: ${mip[comm][data]};
@@ -726,7 +930,17 @@
 									} {
 										update_chat <178>$mip[comm][source] + $chat[group]<088>: $mip[comm][data];
 									};
-									#bell;
+									.sound tell;
+								};
+							} {
+								#NOP -- The tell action did not register this sender, so the tell was dropped here;
+								#NOP -- and never reached the chat window. Room text and mob emotes come in the same way,;
+								#NOP -- with their first word as the sender, so .tellFallbackCheck shows it only when the;
+								#NOP -- sender's own tell line is on the screen. Blacklisted senders stay hidden;
+								_mip_chat_sender_blacklisted;
+								#if {$_mip_blacklist_hit == 0} {
+									#list chat[tell_wait] add {{{source}{$mip[comm][source]}{data}{$mip[comm][data]}{group}{$chat[group]}}};
+									#delay 0.5 {.tellFallbackCheck};
 								};
 							};
 						};
@@ -737,7 +951,8 @@
 	};
 };
 
-#var chat[max] 30;
+#NOP -- bigchat can show more than 30 rows on a tall screen;
+#var chat[max] 100;
 #var chat[offset] 0;
 #var chat[page] 1;
 #var chat[scroll] page;
@@ -760,10 +975,91 @@
 
 .messagesMarkRead;
 
+#NOP -- TELLS header debug: .tellhdr_debug turns it on and off. Each place that sets chatCategory to;
+#NOP -- tells calls .tellhdrMark with what it saw, and when draw_chat lights the header the line says;
+#NOP -- who set it, how long ago, and whether a message was really posted to the tells list since.;
+#NOP -- Shown on screen and kept in tmp/tellhdr.log;
+#if {&{debug[tellhdr]} == 0} {#var debug[tellhdr] 0};
+
+#alias .tellhdr_debug {
+	#if {$debug[tellhdr]} {
+		#var debug[tellhdr] 0;
+		#echo {<efb> TELLS HEADER DEBUG OFF <088>};
+	} {
+		#var debug[tellhdr] 1;
+		#echo {<efb> TELLS HEADER DEBUG ON, logging to tmp/tellhdr.log <088>};
+	};
+};
+
+#NOP -- .tellhdrMark <what set it>: called right after chatCategory is set to tells;
+#NOP -- .tellFallbackCheck: the tells held by the fallback above. Each one shows only when the last lines on;
+#NOP -- the screen have "<sender> tells you" or "<sender> LTs". Anything in front of the name is allowed, like a;
+#NOP -- timestamp, since that is why the tell action can miss it;
+#alias {.tellFallbackCheck} {
+	#if {&chat[tell_wait][] == 0} {
+		#return;
+	};
+	#buffer get {chat[tell_scr]} {-40} {-1};
+	#var chat[tell_text] {};
+	#foreach {*chat[tell_scr][]} {tf_k} {
+		#cat chat[tell_text] {|@ansiStrip{$chat[tell_scr][$tf_k]}};
+	};
+	#foreach {*chat[tell_wait][]} {tf_i} {
+		#var tf_src {$chat[tell_wait][$tf_i][source]};
+		#var tf_data {$chat[tell_wait][$tf_i][data]};
+		#var tf_group {$chat[tell_wait][$tf_i][group]};
+		#var tf_hit 0;
+		#regex {$chat[tell_text]} {{[|\] ]}$tf_src {tells you|LTs }} {#var tf_hit 1};
+		#if {$tf_hit} {
+			#NOP -- update_chat posts these to discord, and another message may have changed them since;
+			#var mip[comm][source] {$tf_src};
+			#var mip[comm][data] {$tf_data};
+			#if {"$tf_group" === ""} {
+				update_chat <178>$tf_src<088>: $tf_data;
+			} {
+				update_chat <178>$tf_src + $tf_group<088>: $tf_data;
+			};
+			.sound tell;
+		};
+	};
+	#var chat[tell_wait] {};
+	#unvar chat[tell_scr];
+};
+
+#alias .tellhdrMark {
+	#if {!$debug[tellhdr]} {#return};
+	#format chat[tdbg][at] {%U};
+	#format chat[tdbg][time] {%t} {%H:%M:%S};
+	#var chat[tdbg][src] {%0};
+	#var chat[tdbg][unread] {$chat[unread][tells]};
+	#var chat[tdbg][shown] 0;
+	#echo {<efb>TELLHDR set <088>$chat[tdbg][time] by %0};
+	#line log {tmp/tellhdr.log} {$chat[tdbg][time] SET  by %0};
+};
+
+#NOP -- .tellhdrLit: draw_chat is lighting the header, once per mark;
+#alias .tellhdrLit {
+	#if {!$debug[tellhdr]} {#return};
+	#if {"$chat[tdbg][shown]" == "1"} {#return};
+	#var chat[tdbg][shown] 1;
+	#format chat[tdbg][now] {%U};
+	#format chat[tdbg][nowtime] {%t} {%H:%M:%S};
+	#if {"$chat[tdbg][src]" == ""} {
+		#var chat[tdbg][why] {nothing marked it, another place set chatCategory to tells};
+	} {
+		#math chat[tdbg][age] {($chat[tdbg][now] - $chat[tdbg][at]) / 1000000};
+		#if {$chat[unread][tells] > $chat[tdbg][unread]} {#var chat[tdbg][post] {a tell was posted}} {#var chat[tdbg][post] {NOTHING was posted to tells}};
+		#var chat[tdbg][why] {set $chat[tdbg][age]s ago by $chat[tdbg][src], $chat[tdbg][post]};
+	};
+	#echo {<efb>TELLHDR lit <088>$chat[tdbg][nowtime]: $chat[tdbg][why]};
+	#line log {tmp/tellhdr.log} {$chat[tdbg][nowtime] LIT  $chat[tdbg][why]};
+	#var chat[tdbg][src] {};
+};
+
 #alias updateChatCategory {
 	#switch {"$chatCategory"} {
 		#case {"party"} {#var partyString @formatHeader{PARTY}};
-		#case {"tells"} {#var tellString @formatHeader{TELLS}};
+		#case {"tells"} {#var tellString @formatHeader{TELLS};.tellhdrLit};
 		#case {"clan"} {#var clanString @formatHeader{CLAN}};
 		#case {"guild"} {#var guildString @formatHeader{GUILD}};
 		#case {"high_mortal"} {#var hmString @formatHeader{HM}};
@@ -803,12 +1099,35 @@
 	#math chat[end]		{$chat[offset] + 1};
 
 	updateChatCategory;
+	#NOP -- With hidechat on (and hidechat_header off) only the header row shows;
 	#if {"$draw[chat][active]" == "on"} {
 		#line sub var #line sub esc #draw $theme[chatbox] left right side 2 1 $chat[height]-1 $chat[right] $chat[general][-$chat[start]..-$chat[end]];
-		#draw $theme[chatbox] calign jeweled line 1 1 1 $map[left]  {    $tellString    $partyString    $clanString    $guildString    $hmString    };
+		#draw $theme[chatbox] calign jeweled line 1 1 1 $chat[right]  {    $tellString    $partyString    $clanString    $guildString    $hmString    };
+	};
+	#elseif {"$draw[chat][header]" == "1"} {
+		#draw $theme[chatbox] calign jeweled line 1 1 1 $chat[right]  {    $tellString    $partyString    $clanString    $guildString    $hmString    };
 	};
 };
 
+#NOP -- For notifications we'll put these into the general chat log but won't post to discord;
+#ALIAS {.notify} {
+	#format {timestamp} {%t} {<108>[<268>%H<108>:<268>%M<108>]<088> };
+	#if {&chat[general][] >= $chat[max]} {
+		#list chat[general] del 1;
+	};
+	#NOP -- Called as .notify {text}, %0 would show the braces too;
+	#if {"%2" == ""} {#var notifyLine {%1}} {#var notifyLine {%0}};
+	#var chat[text]  <edc>NOTE: <ddd>$notifyLine<088>;
+	#format {timestamp_save} {%t} {[%H:%M] };
+	#format {datestamp} {%t} {%Y-%m-%d.log};
+	#line log {$chatlogDir/$datestamp} {$timestamp_save\};
+	#line log {$chatlogDir/$datestamp} {<edc>NOTE ($user_cap): <ddd>$notifyLine<088>};
+
+	#var chat[entry] ${timestamp}${chat[text]};
+	#list chat[general] ins -1 $chat[entry];
+	#if {"$chatCategory" != "general"} {postChatCategory};
+	draw_chat;
+};
 
 #ALIAS {update_chat} {
 	#format {timestamp} {%t} {<108>[<268>%H<108>:<268>%M<108>]<088> };

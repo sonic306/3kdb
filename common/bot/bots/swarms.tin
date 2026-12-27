@@ -1,0 +1,146 @@
+#class {bot} {kill}
+#class {bot} {open}
+
+#var {area} {Ant Hole};
+#var check_room 0;
+
+#var bot_message_1 '----  HELLSWARM STEPPER  ----';
+#var bot_message_2 '----  BELOW THE CENTIPEDES  ----';
+#echo $bot_message_1;
+#echo $bot_message_2;
+
+#NOP -- Starts at the centipede hub (speedrun pedes). Its d opens once the twelve primal centipedes are gone (bot pedes).;
+#NOP -- Below it Scythius waits and splits into two spawn when he dies. Under him the level is full of Hellswarms,;
+#NOP -- Hellwasps, Swarms and Toxylia the Wasp Daemoness. It is one long passage of 294 rooms, so the bot walks it;
+#NOP -- and fights them where they are. Never run it to the end first. The whole level then follows into one room,;
+#NOP -- about 200 of them, and their hits print faster than the client can read, which freezes it for minutes.;
+#var {bot[path]} {.swarms_check;d;d;nw;w;sw;se;e;e;e;ne;nw;nw;w;w;w;sw;sw;se;se;e;e;e;e;e;ne;ne;nw;nw;nw;w;w;w;w;w;sw;sw;sw;se;se;se;e;e;e;e;e;e;e;ne;ne;ne;nw;nw;nw;nw;w;w;w;w;w;w;w;sw;sw;sw;sw;se;se;se;se;e;e;e;e;e;e;e;e;e;ne;ne;ne;ne;nw;nw;nw;nw;nw;w;w;w;w;w;w;w;w;w;sw;sw;sw;sw;sw;se;se;se;se;se;e;e;e;e;e;e;e;e;e;e;e;ne;ne;ne;ne;ne;nw;nw;nw;nw;nw;nw;w;w;w;w;w;w;w;w;w;w;w;sw;sw;sw;sw;sw;sw;se;se;se;se;se;se;e;e;e;e;e;e;e;e;e;e;e;e;e;ne;ne;ne;ne;ne;ne;nw;nw;nw;nw;nw;nw;nw;w;w;w;w;w;w;w;w;w;w;w;w;w;sw;sw;sw;sw;sw;sw;sw;se;se;se;se;se;se;se;e;e;e;e;e;e;e;e;e;e;e;e;e;e;e;ne;ne;ne;ne;ne;ne;ne;nw;nw;nw;nw;nw;nw;nw;nw;w;w;w;w;w;w;w;w;w;w;w;w;w;w;w;sw;sw;sw;sw;sw;sw;sw;sw;se;se;se;se;se;se;se;se;e;e;e;e;e;e;e;e;e;e;e;e;e;e;e;e;e;ne;ne;ne;ne;ne;e;s;s;s;s;sw;w;w;.swarms_settle;.swarms_back;.swarms_exit;.swarms_end};
+
+#NOP -- The hub the bot finishes in, the last room of the level, and the seconds with nothing coming in before the bot calls it done;
+#var swarms_hub 13208;
+#var swarms_room 13625;
+#var swarms_quiet 10;
+#format swarms_last {%T};
+
+#NOP -- Anything coming in or dying in the last room keeps the bot waiting there;
+#action {^{Hellswarm|Hellwasp|Swarm|Toxylia.*} arrives} {#format swarms_last {%T}} {4};
+#action {^%* dealt the killing blow to {Hellswarm|Hellwasp|Swarm|Toxylia.*}.$} {
+    .kb_line {%1};
+    #format swarms_last {%T};
+} {4};
+
+#NOP -- The first step, in the hub. A centipede still up there leaves its thread over the d (The thread of ice.),;
+#NOP -- so the bot skips to its last step and finishes in the hub;
+#alias {.swarms_check} {
+    #var swarms_thread {};
+    #foreach {$room[items][%*]} {swarms_it} {
+        #regexp {$swarms_it} {The %w of %*.} {
+            #var swarms_thread {&2};
+        };
+    };
+    #if {"$swarms_thread" != ""} {
+        #echo {<faa>SWARMS: the hub's d is still barred (the thread of $swarms_thread), run bot pedes first<088>};
+        #math bot[step] {&bot[steps][] - 1};
+    };
+    #delay {swarms_settle} {
+        #if {"$bot[active]" == "1"} {
+            #var bot[await] 0;
+            .bot;
+        };
+    } {1};
+};
+
+#NOP -- The level is clear, so run back up to the hub and finish there;
+#alias {.swarms_back} {
+    get all;
+    #echo {<afa>SWARMS: nothing left coming in, back to the hub<088>};
+    .swarms_walk $swarms_hub;
+};
+
+#NOP -- A paused run to a room. Once the map is in it the bot carries on, after 90 seconds it gives up and stays paused;
+#alias {.swarms_walk} {
+    .pause;
+    #var swarms_to %1;
+    #map run $swarms_to;
+    #var swarms_tries 0;
+    #NOP -- .stop clears bot, so the ticker ends itself then instead of sending the check to the game;
+    #ticker {swarms_arrive} {
+        #if {"$bot[active]" == "1"} {
+            .swarms_arrive_check;
+        } {
+            #unticker {swarms_arrive};
+        };
+    } {1};
+};
+
+#alias {.swarms_arrive_check} {
+    #math swarms_tries {$swarms_tries + 1};
+    #map get roomvnum swarms_vnum;
+    #if {"$swarms_vnum" == "$swarms_to"} {
+        #unticker {swarms_arrive};
+        .unpause;
+        #var bot[await] 0;
+        .bot;
+    } {
+        #if {$swarms_tries >= 90} {
+            #unticker {swarms_arrive};
+            #echo {<faa>SWARMS: never reached room $swarms_to, the bot stays paused<088>};
+        };
+    };
+};
+
+#NOP -- The room is clear for now. Wait while they still come in, go on once nothing has for swarms_quiet seconds;
+#alias {.swarms_settle} {
+    #format swarms_now {%T};
+    #math swarms_since {$swarms_now - $swarms_last};
+    #if {$swarms_since < $swarms_quiet} {
+        #math bot[step] {$bot[step] - 1};
+    };
+    #delay {swarms_settle} {
+        #if {"$bot[active]" == "1"} {
+            #var bot[await] 0;
+            .bot;
+        };
+    } {3};
+};
+
+#NOP -- In the hub again. A centipede that came back during the run bars the hub's u, the way out of the Ant Hole,;
+#NOP -- with its filament. Every walk that starts here would then go wrong, so the bot stays paused;
+#alias {.swarms_exit} {
+    #var swarms_thread {};
+    #foreach {$room[items][%*]} {swarms_it} {
+        #regexp {$swarms_it} {The filament%S of %*.} {
+            #var swarms_thread {&2};
+        };
+    };
+    #if {"$swarms_thread" != ""} {
+        .pause;
+        #echo {<faa>SWARMS: the way out is barred (the filament of $swarms_thread), the bot stays paused<088>};
+        #echo {<faa>SWARMS: port out, or kill that centipede (go pedes_$swarms_thread), then type ..<088>};
+        #return;
+    };
+    #delay {swarms_settle} {
+        #if {"$bot[active]" == "1"} {
+            #var bot[await] 0;
+            .bot;
+        };
+    } {1};
+};
+
+#NOP -- The last step, back in the hub;
+#alias {.swarms_end} {
+    #echo {<afa>SWARMS: back at the centipede hub<088>};
+};
+
+#list botmobs clear;
+#NOP -- The two spawn Scythius splits into stand in the room as Scorpanite, and die as Spawn of Scythius.;
+#list botmobs add {{{long} {Spawn of Scythius} {target} {spawn}}};
+#list botmobs add {{{long} {Scorpanite} {target} {spawn}}};
+#list botmobs add {{{long} {Scythius, Primordial Scorpion} {target} {scythius}}};
+#list botmobs add {{{long} {Toxylia} {target} {toxylia}}};
+#list botmobs add {{{long} {Hellswarm} {target} {hellswarm}}};
+#list botmobs add {{{long} {Hellwasp} {target} {hellwasp}}};
+#list botmobs add {{{long} {Swarm} {target} {swarm}}};
+
+#class {bot} {close}
+#read common/bot/generic.tin;

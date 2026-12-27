@@ -1,0 +1,178 @@
+#class {item_checker} {kill};
+#class {item_checker} {open};
+
+
+#alias .checkItem {
+    #var tmpFoundWorldDrop 0;
+    #format tmpName {%p} {%0};
+	#var tmpWorldIx 1;
+	#loop 1 &items_world_drops[] tmpWorldIx {
+		#regex {$tmpName} {$items_world_drops[$tmpWorldIx]} {.notifyWorldDrop $items_world_drops[$tmpWorldIx]};
+	};
+};
+
+
+#NOP -- World drops: the game puts world_drop_pref (setup_3kdb sets it to -!!!-) in front of "You have found <item>!".;
+#NOP -- The item is in the corpse and binds on pickup, so the corpse get all skips it and it needs its own get. It only;
+#NOP -- reaches the floor once the corpse is gone (dirge, decay), so the get tries the corpse first, then the floor;
+#action {^-!!!-You have found %*!$} {.notifyWorldDrop {%1}} {2};
+
+#NOP -- worlddrops2: grab world drops lying in the room by name, with or without the -!!!- in front;
+#NOP -- Thundering only counts with its capital letter and nothing but a tag after it, since attack lines can wrap into thundering into you.;
+#var worldDropNames {Book of Reset|Soul Drinker Blade|[a-z]+ flask [(]purple liquid[)]|PICNP Device|Amulet of Voraxis|Amulet of Waves|exploding kitten|Buckler of Eternia|Frosted (?:armour|boots|breastplate|gauntlets|helmet|shield) of Aylin|Golden Robes of Intellect|Molok's Titanium Breastplate|QT Amulet|Redoubt Cloak|Robe of Therlasia|Shieldbreaker|Shimmering cloak of Aylin|Skull of the Dracolich, Yaxtan|Staff of Elemental Fury|(?-i:Thundering)(?=[.]?$| ?[(<:])|TimeRender|red robe made of a fine fabric|curvy wand|wand of devastation|Amulet of Tanooki|Combat Augmentation Ring|Ring of Kaotic Forces|Zangor's (?:Sandals|Sword)};
+#NOP -- worlddrops2 action, only exists while the toggle is on;
+#alias {.worlddrops2_watch} {
+    #class {worlddrops2_watch} {kill};
+    #if {"$toggles[worlddrops2]" == "1"} {
+        #class {worlddrops2_watch} {open};
+        #line substitute variables {#action {^{(?i)(?:-[a-z!]+-)?((?:(?:a|an|the) )?(?:$worldDropNames)[^:]*?)\.$}} {.notifyWorldDrop {%%2} {floor}} {2}};
+        #class {worlddrops2_watch} {close};
+    };
+};
+#delay {worlddrops2_watch} {.worlddrops2_watch} {7};
+
+#NOP -- The get keyword: the first word below that is in the name (longer words first), else its last word.;
+#NOP -- Some drops, like Robe of Therlasia, show another name until they are picked up.;
+#NOP -- The game doesn't know the Book of Reset as reset, only by its whole name.;
+#NOP -- ring comes last, since shimmering and thundering have it inside them.;
+#var worldDropKeys {book of reset;shieldbreaker;buckler;breastplate;gauntlets;boots;helmet;shield;armour;cloak;robes;robe;amulet;skull;staff;blade;flask;kitten;timerender;thundering;device;wand;sandals;sword;ring};
+
+#NOP -- Areas where a world drop on the floor is someone's (put down in town, in a pub), so worlddrops2 leaves it;
+#NOP -- and says nothing.  Drops you find on your own kills are still picked up there;
+#var worldDropSafeAreas {Pinnacle};
+
+#NOP -- @worldDropBaseName{text}: lower case, no a/an/the in front, no <..> or (..) tags;
+#function {worldDropBaseName} {
+    #format result {%l} {%0};
+    #replace result {%s<%*>} {};
+    #replace result {%s(%*)} {};
+    #regex {$result} {{^(?:a|an|the) (.*)$}} {#var result {&2}};
+};
+
+#NOP -- @worldDropKeyOf{name}: the get keyword for a world drop, see worldDropKeys;
+#function {worldDropKeyOf} {
+    #var result {};
+    #format worldDropLname {%l} {%0};
+    #foreach {$worldDropKeys} {worldDropK} {
+        #if {"$result" == ""} {
+            #regex {$worldDropLname} {%*$worldDropK%*} {
+                #var result {$worldDropK};
+            };
+        };
+    };
+    #if {"$result" == ""} {
+        #var worldDropWords {$worldDropLname};
+        #replace worldDropWords {%s(%*)} {};
+        #replace worldDropWords {%s<%*>} {};
+        #list worldDropWords explode { };
+        #var result {$worldDropWords[-1]};
+    };
+};
+
+#NOP -- A get all from a corpse leaves out anything that binds on pickup and says "Skipping: <item> will bind on pickup.";
+#NOP -- Only world drops and artifacts are got on their own after that. Any other gear that binds on pickup stays in the corpse;
+#action {^Skipping: %* will bind on pickup.$} {
+    #if {$idle_flag} {
+        #return;
+    };
+    #var worldDropSkipped 0;
+    #regex {%1} {{(?i)^(?:(?:a|an|the) )?(?:$worldDropNames)}} {
+        #var worldDropSkipped 1;
+    };
+    #if {$worldDropSkipped} {
+        #NOP -- Without worlddrops2 a second copy is left alone, it can explode (see .notifyWorldDrop);
+        #if {"$toggles[worlddrops2]" != "1" && "$worldDropHave" == "1"} {
+            #return;
+        };
+        #var worldDropKey {@worldDropKeyOf{%1}};
+        #format {worldDropSeenAt} {%T};
+        #var worldDropNoteKey {@worldDropBaseName{%1}@$roomvnum};
+        get $worldDropKey from corpse;
+        #return;
+    };
+    #if {"$toggles[artifacts]" == "1" && &{artifactNames} && "$artifactNames" != ""} {
+        #regex {%1} {{(?i)^(?:(?:a|an|the) )?(?:$artifactNames)}} {
+            .artifactSeen {%1} {1};
+        };
+    };
+} {2};
+
+#NOP -- A world drop you put down yourself isn't grabbed again off the floor this session;
+#var worldDropDropped {};
+#action {^You drop %*.$} {
+    #var worldDropDroppedName {@worldDropBaseName{%1}};
+    #regex {$worldDropDroppedName} {{(?i)$worldDropNames}} {
+        #var worldDropDropped[$worldDropDroppedName] 1;
+    };
+} {5};
+
+#NOP -- Each drop in each room notifies once a session, not every time the room is looked at;
+#var worldDropNotified {};
+
+#NOP -- .notifyWorldDrop {name} [floor]: floor is a drop seen lying in the room (worlddrops2), not one from your kill;
+#alias .notifyWorldDrop {
+    #local name {%1};
+    #if {"%2" == "floor"} {
+        #map get roomarea worldDropArea;
+        #if {"$worldDropArea" != "" && ";$worldDropSafeAreas;" == "%*;$worldDropArea;%*"} {#return};
+        #var worldDropFloorName {@worldDropBaseName{$name}};
+        #if {&worldDropDropped[$worldDropFloorName]} {#return};
+        #NOP -- Already seen lying here this session: don't try to get it again every time the room shows;
+        #if {&worldDropNotified[$worldDropFloorName@$roomvnum]} {#return};
+    };
+    #NOP -- worldDropKey is a #var: a #local set inside a #regex branch is gone when the branch ends;
+    #var worldDropKey {@worldDropKeyOf{$name}};
+    #NOP -- A second copy of some drops explodes as soon as you hold it ("... shudders and trembles in the presence of;
+    #NOP -- another of its kind and explodes!", karvec's second Buckler of Eternia on 2026-10-22), so check the inventory;
+    #NOP -- first and leave the drop for another character if you already have one;
+    #NOP -- worlddrops2: grab it right away, no inventory check;
+    #if !$idle_flag {#if {"$toggles[worlddrops2]" == "1"} {get $worldDropKey from corpse;get $worldDropKey} {.worldDropGet {$name}}};
+    #NOP -- When it was last seen, so code watching the get's answer (a plain Ok.) knows it is for this drop;
+    #format {worldDropSeenAt} {%T};
+    #NOP -- Only the first sighting of a drop in a room this session sends a notify or Discord post;
+    #var worldDropNoteKey {@worldDropBaseName{$name}@$roomvnum};
+    #if {&worldDropNotified[$worldDropNoteKey]} {#var worldDropNew 0} {#var worldDropNew 1};
+    #var worldDropNotified[$worldDropNoteKey] 1;
+    #if {$worldDropNew && "$toggles[worlddrops_notify]" != "0"} {.notify {<fcb>WORLD DROP<ddd> $name at $roomvnum}};
+    #echo {<cfb>===========> <ccd>WORLD DROP $name<088>};
+    #if {$worldDropNew && (&webhook[url][worlddrops] || &webhook[url][general])} {
+        #if {&webhook[url][worlddrops]} {#var discordChannel $webhook[url][worlddrops]} {#var discordChannel $webhook[url][general]};
+        #format worldDropTime {%t} {%Y-%m-%d %H:%M};
+        #var worldDropRoom {$room[name]};
+        #if {"$worldDropRoom" == ""} {#map get roomname worldDropRoom};
+        postDiscord [$worldDropTime] WORLD DROP: $user_cap found $name in $worldDropRoom [$roomvnum] ($area);
+    };
+    #if {$toggles[worlddrops] && $bot[active] && !$bot[paused]} {
+        #echo {<cfb>===========> <ccd>BOT PAUSED, 'toggle worlddrops' turns this off<088>};
+        .pause;
+    };
+};
+
+#NOP -- .worldDropGet <name>: send i and watch for an inventory row with the drop's name (without its <..> and (..) tags). The;
+#NOP -- action only matches rows with that name, so other inventory actions still get their lines. No row: get it;
+#alias .worldDropGet {
+    #var worldDropBase {%1};
+    #replace worldDropBase {%s<%*>} {};
+    #replace worldDropBase {%s(%*)} {};
+    #var worldDropHave 0;
+    #class {worlddrop_inv} {kill};
+    #class {worlddrop_inv} {open};
+    #action {^%s%d %*$worldDropBase%*$} {#var worldDropHave 1} {1};
+    #class {worlddrop_inv} {close};
+    #send {i};
+    #delay {worlddrop_inv} {
+        #class {worlddrop_inv} {kill};
+        #if {$worldDropHave} {
+            #if {"$toggles[worlddrops_notify]" != "0"} {
+                .notify {<fcb>WORLD DROP<ddd> you already have $worldDropBase, left it at $roomvnum for another character};
+                .discord_note {worlddrops} {WORLD DROP: $user_cap already has $worldDropBase, left it at $roomvnum for another character};
+            };
+            #echo {<cfb>===========> <ccd>ALREADY HAVE $worldDropBase, NOT PICKED UP (a second one can explode)<088>};
+        } {
+            get $worldDropKey from corpse;
+            get $worldDropKey;
+        };
+    } {1.5};
+};
+
+#class {item_checker} {close};

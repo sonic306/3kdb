@@ -17,7 +17,7 @@
 
 #alias _status_coins {
     #action {^You are carrying %d coins in loose change.$} {
-        #format my[coins] {%d} {%%1};
+        .set_coins {%%1};
         #unaction {^You are carrying %d coins in loose change.$};
     };
     coins;
@@ -28,6 +28,7 @@
         #var mob[lightning-vortex] 0;
         #var mob[noxious-cloud] 0;
         #var mob[enrage] 0;
+        #var mob[critic] 0;
         #var cmbt[songs][lost][fight] 0;
     };
 
@@ -110,9 +111,20 @@
     #var rep_change 0;
 };
 
+#NOP -- Only the stats are wanted, so score short is hidden. Necros get three more lines under the Str line,;
+#NOP -- their gags go 1 second after the Str line, or after 20 seconds if it never comes;
 #alias stat_record {
+    #class stat_record_quiet kill;
+    #class stat_record_quiet open;
+    #gag {{^(?:>\s)?Your wimpy is }};
+    #gag {{^(?:>\s)?Circle:\s\S+\s+NP:}};
+    #gag {{^(?:>\s)?Type 'gscore' or 'gs' to see your guild score\.$}};
+    #class stat_record_quiet close;
     #send {score short};
+    #delay {stat_record_quiet} {#class stat_record_quiet kill} {20};
     #line oneshot #action {Str: %d%sDex: %d%sWis: %d%sInt: %d%sCon: %d%s Cha: %d} {
+        #line gag;
+        #delay {stat_record_quiet} {#class stat_record_quiet kill} {1};
         #list tempStat clear;
         #list tempStat add {{{str} {%%1} {dex} {%%3} {wis} {%%5} {int} {%%7} {con} {%%9} {cha} {%%11}}};
     };
@@ -123,22 +135,71 @@
     #read vars/boot.tin;
     #var doorcombos $xdoorcombos;
     #var rolm $xrolm;
+    #var boot_number $xboot_number;
 
     #if {"$doorcombos" == "$xdoorcombos"} {#var doorcombos {}};
     #if {"$rolm" == "$xrolm"} {#var rolm {}};
+
 };
 
 #alias _bootVar_export {
+    #NOP -- Rastafan Hell's exit names (xhellk): keeps the newer of the file's and this session's;
+    #if {&{hell_area}} {.hell_boot_merge};
     #class bootVars open;
-    #var xrolm $rolm;
+    #unvar xrolm;
+    #unvar xdoorcombos;
+    #unvar xboot;
+    #if {"$boot_number" == ""} {#NOP} {#var xboot_number $boot_number};
+    #NOP -- Only once this session has read them (_get_boot), so a save before that keeps the saved times;
+    #if {&boot_start} {#var xboot_start $boot_start};
+    #if {&boot_next} {#var xboot_next $boot_next};
+    #if {"$rolm" == ""} {#NOP} {#var xrolm $rolm};
+    #if {"$doorcombos" == ""} {#NOP} {#var xdoorcombos $doorcombos};
     #class bootVars close;
     #class bootVars write vars/boot.tin;
 };
 
+#alias {_guild_list_swap} {
+    #var guild_list {${%2}};
+    #if {"$guild" != ""} {#var {%1[$guild]} {$guild_list}};
+    #if {&%1[%4]} {
+        #var {%2} {${%1[%4]}};
+    } {
+        #var guild_cat {${%3}};
+        #list guild_cat indexate name;
+        #var guild_keep {};
+        #foreach $guild_list[%*] item {
+            #list guild_cat find {$item[name]} guild_i;
+            #if {$guild_i > 0} {
+                #if {"$guild_cat[+$guild_i][guild]" == "all"} {#list guild_keep add {{$item}}};
+            };
+        };
+        #var {%2} {$guild_keep};
+    };
+    #unvar guild_list;
+    #unvar guild_cat;
+    #unvar guild_keep;
+};
+
+#alias {_guild_lists_swap} {
+    _guild_list_swap strategyGuild strategyActive strategyList %1;
+    _guild_list_swap corpseGuild corpseActions corpseList %1;
+    _guild_list_swap mkaGuild mkaActions mkaList %1;
+};
+
 #alias _variable_export {
+    #if {"$guild" != ""} {
+        #var strategyGuild[$guild] {$strategyActive};
+        #var corpseGuild[$guild] {$corpseActions};
+        #var mkaGuild[$guild] {$mkaActions};
+    };
     #class global open;
     #map get roomvnum xcurvnum;
     #var xstrategyActive $strategyActive;
+    #var xstrategyGuild $strategyGuild;
+    #var xcorpseGuild $corpseGuild;
+    #var xmkaGuild $mkaGuild;
+    #var xgameGuild $gameGuild;
     #var xcorpseActions $corpseActions;
     #var xmkaActions $mkaActions;
     #var xspiceBeers $spiceBeers;
@@ -147,6 +208,7 @@
     #var xgags $gags;
     #var xmy $my;
     #var xwhitelist $whitelist;
+    #var xdungeon $dungeon;
     #NOP -- Chat blacklist (list) for MIP chat window;
     #list xblacklist copy blacklist;
     #var xchat[log][emotes] $chat[log][emotes];
@@ -154,9 +216,25 @@
     #var xtoggles $toggles;
     #var xdiscordPost $discordPost;
     #var xdeadmanIdleTimeout $deadmanIdleTimeout;
+    #NOP -- The bot cycle's wait before the next bot (bcy delay, bot_cycle.tin);
+    #var xcycleDelay {@cycleDelay{}};
+    #NOP -- Minutes of warning before Sally's missions reset, and the reset already warned about (common/event_notes.tin);
+    #var xsallyWarn {@sallyWarn{}};
+    #var xsallyWarned {$sallyWarned};
     #var xdeadmanTimeoutActions $deadmanTimeoutActions;
     #var xdeadman_armed $deadman_armed;
     #var xmajor_prof $major_prof;
+    #NOP -- Whether you have a freezer and how many corpses are in it, for toggle login_inventory off, when no i at;
+    #NOP -- login finds it;
+    #var xinventory_freezer {$inventory[freezer]};
+    #var xfreezer_corpses {$corpses[freezer]};
+    #NOP -- Who you follow, so map follow works again after a reconnect. A quit (menu_ld_skip, startmenu.tin);
+    #NOP -- ends the follow in game, so don't keep it then;
+    #if {&{following} && "$menu_ld_skip" != "1"} {
+        #var xfollowing {$following};
+    } {
+        #var xfollowing {};
+    };
 
     #NOP -- These variables are at a minimum used to draw somewhere;
     #var xsplit $split;
@@ -191,15 +269,56 @@
     #var spiceBeers $xspiceBeers;
     #var major_prof $xmajor_prof;
     
+    #var dungeon $xdungeon;
+    #NOP -- Still following from before a disconnect, the game keeps the follow while linkdead;
+    #unvar following;
+    #var mapFollow 0;
+    #if {&{xfollowing} && "$xfollowing" != ""} {
+        #var following {$xfollowing};
+        #var mapFollow 1;
+    };
     #var lastBot $xlastBot;
-    #var theme $xtheme;
+    #NOP -- Bring back the saved theme, or leave it empty so themes.tin uses default.;
+    #if {&{xtheme}} {
+        #var {theme} {$xtheme};
+    } {
+        #var theme {};
+    };
     #var gags $xgags;
     #var my $xmy;
+    #NOP -- Effects the guild line doesn't show can wear off while you're away, so they start off;
+    #var my[status][laugh] 0;
+    #var my[bard][dharm] 0;
     #var whitelist $xwhitelist;
     #var chat[log][emotes] $xchat[log][emotes];
     #var dReportList $xdReportList;
     #var toggles $xtoggles;
-    #if {"$xdeadman_armed" == "" || "$xdeadman_armed" == "xdeadman_armed"} {#var deadman_armed 1} {#var deadman_armed $xdeadman_armed};
+    #NOP -- The freezer is only seen in an i. The login i (toggle login_inventory) sets it again when it runs;
+    #if {"$xinventory_freezer" == "1"} {
+        #var inventory[freezer] 1;
+        #format {_freezer_import} {%d} {$xfreezer_corpses};
+        #if {$_freezer_import > 0} {
+            #var corpses[freezer] $_freezer_import;
+        };
+    };
+    #NOP -- The fremen ready flags used to be kept in toggles[fremen], now fremen_ready. Drop an old saved copy;
+    #if {&toggles[fremen]} {
+        #unvar toggles[fremen];
+    };
+    #NOP -- A setting missing from vars.tin comes through as its own name, e.g. the text $xdeadman_armed, and;
+    #NOP -- then got saved back like that, so only 0 and 1 count as saved;
+    #if {"$xdeadman_armed" == "0"} {#var deadman_armed 0} {#var deadman_armed 1};
+    #NOP -- The bot cycle's wait before the next bot. Missing from an older vars.tin it is the default (bot_cycle.tin);
+    #if {&{xcycleDelay}} {
+        #format {cycleDelay} {%d} {$xcycleDelay};
+    };
+    #NOP -- The warning time before Sally's missions reset. Missing from an older vars.tin it is the default (event_notes.tin);
+    #if {&{xsallyWarn}} {
+        #format {sallyWarn} {%d} {$xsallyWarn};
+    };
+    #if {&{xsallyWarned}} {
+        #var {sallyWarned} {$xsallyWarned};
+    };
     #var deadmanIdleTimeout $xdeadmanIdleTimeout;
     #format {_dm_import_int} {%d} {$deadmanIdleTimeout};
     #if {"$deadmanIdleTimeout" == "" || "$deadmanIdleTimeout" == "xdeadmanIdleTimeout"} {
@@ -208,7 +327,12 @@
     } {
         #if {$_dm_import_int <= 0} {#var deadmanIdleTimeout 28800};
     };
-    #var deadmanTimeoutActions $xdeadmanTimeoutActions;
+    #NOP -- Bring back the saved deadman queue, or start it empty if vars.tin doesn't have one.;
+    #if {&{xdeadmanTimeoutActions}} {
+        #var {deadmanTimeoutActions} {$xdeadmanTimeoutActions};
+    } {
+        #list deadmanTimeoutActions clear;
+    };
 
     #NOP -- Restore chat blacklist from saved xblacklist so it persists across ld;
     #list blacklist clear;
@@ -223,21 +347,40 @@
     #var draw_room $xdraw_room;
 
     #if {"$strategyActive" == "$xstrategyActive"} {#var strategyActive {}};
+    #var strategyGuild $xstrategyGuild;
+    #if {"$strategyGuild" == "$xstrategyGuild"} {#var strategyGuild {}};
+    #var corpseGuild $xcorpseGuild;
+    #if {"$corpseGuild" == "$xcorpseGuild"} {#var corpseGuild {}};
+    #var gameGuild {};
+    #if {&xgameGuild} {#var gameGuild $xgameGuild};
+    #var mkaGuild $xmkaGuild;
+    #if {"$mkaGuild" == "$xmkaGuild"} {#var mkaGuild {}};
+    #if {"$guild" != ""} {
+        #if {&strategyGuild[$guild]} {#var strategyActive {$strategyGuild[$guild]}};
+        #if {&corpseGuild[$guild]} {#var corpseActions {$corpseGuild[$guild]}};
+        #if {&mkaGuild[$guild]} {#var mkaActions {$mkaGuild[$guild]}};
+    };
     #if {"$corpseActions" == "$xcorpseActions"} {#var corpseActions {}};
     #if {"$mkaActions" == "$xmkaActions"} {#var mkaActions {}};
     #if {"$hpbar" == "$xhpbar"} {#var hpbar {}};
     #if {"$spiceBeers" == "$xspiceBeers"} {#var spiceBeers {$xspiceBeers}};
     #if {"$lastBot" == "$xlastBot"} {#var lastBot {}};
-    #if {"$theme" == "$xtheme"} {#var theme {}};
     #if {"$gags" == "$xgags"} {#var gags {}};
-    #if {"$my" == "$xmy"} {#var my {}};
+    #NOP -- Check that xmy exists, comparing the text crashes tt++ once my gets very large;
+    #if {!&{xmy}} {#var my {}};
     #if {"$whitelist" == "$xwhitelist"} {#var whitelist {}};
     #if {"$dReportList" == "$xdReportList"} {#read common/3kReport.tin};
     #if {"$toggles" == "$xtoggles"} {#var toggles {}};
-    #if {"$xdiscordPost" == "" || "$xdiscordPost" == "xdiscordPost"} {#var discordPost 0} {#var discordPost $xdiscordPost};
+    #NOP -- Same for discordPost (it was stuck at the text $xdiscordPost, so nothing posted). If it isn't;
+    #NOP -- saved, post when a Discord webhook is set up;
+    #if {"$xdiscordPost" == "0" || "$xdiscordPost" == "1"} {
+        #var discordPost $xdiscordPost;
+    } {
+        #if {&webhook[url][general]} {#var discordPost 1} {#var discordPost 0};
+    };
     #var toggles[discord_post] $discordPost;
-    #if {"$deadmanTimeoutActions" == "$xdeadmanTimeoutActions"} {#list deadmanTimeoutActions clear};
     #if {"$major_prof" == "$xmajor_prof"} {#var major_prof {}};
+    #if {"$dungeon" == "$xdungeon"} {#var dungeon {}};
 
     #if {"$guild" == "knight"} {
         #var battlecry $xbattlecry;
@@ -259,23 +402,33 @@
     #var my[status][laugh] 1;
 } {1};
 
+#action {^You let out a deep, loud laugh.  As you laugh, energies in the air begin to} {
+    #var my[status][laugh] 1;
+} {1};
+
+#action {^Constitution +%d%s%*Heartening Laugh} {
+    #var my[status][laugh] 1;
+} {1};
+#action {^Heartening Laugh fades from you.$} {
+    #var my[status][laugh] 0;
+} {1};
+
 
 
 #NOP -- Guild GXP Trackers;
 #if {"$guild" == "mage" || "$guild" == "monk" || "$guild" == "elemental"} {
     #NOP -- 30 round rolling gxp average;
     #alias .gxp_t30_add {
-        #if {&my[gxp][t30][] > 30} {
+        #NOP -- Drop the oldest once 30 are held so the list never goes past 30;
+        #if {&my[gxp][t30][] >= 30} {
             #math my[gxp][t30_total] {$my[gxp][t30_total] - $my[gxp][t30][1]};
             #list my[gxp][t30] delete 1;
-            #list my[gxp][t30] add $my[gxp][last_round];
-            #math my[gxp][t30_total] {$my[gxp][t30_total] + $my[gxp][last_round]};
-        } {
-            #list my[gxp][t30] add $my[gxp][last_round];
-            #math my[gxp][t30_total] {$my[gxp][t30_total] + $my[gxp][last_round]};
         };
+        #list my[gxp][t30] add $my[gxp][last_round];
+        #math my[gxp][t30_total] {$my[gxp][t30_total] + $my[gxp][last_round]};
         #math my[gxp][t30_average] {$my[gxp][t30_total] / &my[gxp][t30][]};
-        #math my[gxp][t30_per_hr] {$my[gxp][t30_average] * 30 * 60};
+        #NOP -- Multiply before dividing, whole number division drops the remainder (9.9/rnd would show as 9);
+        #math my[gxp][t30_per_hr] {$my[gxp][t30_total] * 30 * 60 / &my[gxp][t30][]};
         #format my[gxp][str_t30_per_hr] {%M} {$my[gxp][t30_per_hr]};
     };
 
@@ -310,13 +463,17 @@
 #if {"$guild" == "knight" || "$guild" == "fremen"} {
     #alias .gxp_t30_add {
         #if {&my[gxp][t30][] > 30} {
-            #math my[gxp][t30_total] {$my[gxp][t30_total] - $my[gxp][t30][1]};
             #list my[gxp][t30] delete 1;
             #list my[gxp][t30] add $my[gxp][last_round];
-            #math my[gxp][t30_total] {$my[gxp][t30_total] + $my[gxp][last_round]};
         } {
             #list my[gxp][t30] add $my[gxp][last_round];
-            #math my[gxp][t30_total] {$my[gxp][t30_total] + $my[gxp][last_round]};
+        };
+        #if {&my[gxp][t30][] > 0} {
+            #var my[gxp][t30_total] 0;
+            #var tmpIx 1;
+            #loop 1 &my[gxp][t30][] tmpIx {
+                #math my[gxp][t30_total] {$my[gxp][t30_total] + $my[gxp][t30][$tmpIx]};
+            };
         };
         #math my[gxp][t30_average] {$my[gxp][t30_total] / &my[gxp][t30][]};
         #math my[gxp][t30_per_hr] {$my[gxp][t30_average] * 30 * 60};
@@ -335,6 +492,10 @@
         };
     };
 
+    #alias .gxp_total_add {
+        #format my[gxp][current_gxp] {%d} $my[fremen][gxp][total];
+    };
+
     #alias reset_gxp {
         #list my[gxp][t30] clear;
         #var my[gxp][hour] 0;
@@ -346,9 +507,47 @@
         #var my[gxp][t30_per_hr] 0;
         #var my[gxp][rounds_tracked] 0;
         #var my[gxp][starting_round] $total_rounds;
+        #var my[gxp][t30] {};
         #format {my[gxp][start-time]} {%T} {};
+        
+        #switch {"$guild"} {
+            #case {"fremen"} {
+                #format my[gxp][starting_gxp] {%d} $my[fremen][gxp][total];
+            };
+            #default {
+                #var my[gxp][starting_gxp] 0;
+            };
+        };
     };
     #delay 10 {reset_gxp};
+};
+
+#NOP -- Also save when this boot started and when the next is due (boot_start, boot_next, epoch seconds) in;
+#NOP -- vars/boot.tin, for the startup menu's reboot and linkdeath timers;
+#alias _get_boot {
+    #send {!uptime};
+    #line oneshot #action {|  Current Reboot : \#%d %*} {#var boot_number %%1} {1};
+    #line oneshot #action {^ |  Current Uptime : %* (} {
+        _boot_secs {%%1};
+        #format boot_now {%T};
+        #math boot_start {$boot_now - $boot_secs};
+    } {1};
+    #line oneshot #action {^ |  Next Reboot in : %*|} {
+        _boot_secs {%%1};
+        #format boot_now {%T};
+        #math boot_next {$boot_now + $boot_secs};
+        _bootVar_export;
+    } {1};
+};
+
+#NOP -- _boot_secs <time>: boot_secs set to the seconds in e.g. "1 week 1 day 21 hours 23 minutes 55 seconds";
+#alias _boot_secs {
+    #var boot_secs 0;
+    #regex {%1} {{[0-9]+} week} {#math boot_secs {$boot_secs + &1 * 604800}};
+    #regex {%1} {{[0-9]+} day} {#math boot_secs {$boot_secs + &1 * 86400}};
+    #regex {%1} {{[0-9]+} hour} {#math boot_secs {$boot_secs + &1 * 3600}};
+    #regex {%1} {{[0-9]+} minute} {#math boot_secs {$boot_secs + &1 * 60}};
+    #regex {%1} {{[0-9]+} second} {#math boot_secs {$boot_secs + &1}};
 };
 
 #class player_status close

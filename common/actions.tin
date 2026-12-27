@@ -5,9 +5,14 @@
 #var my[hm][heal_other] 1;
 #var inventory[encumberance] 0;
 
-#NOP -- Psicorp delivery;
+#NOP -- Psicorp delivery. toggle delivery_echo shows it, toggle delivery_get picks it up with get all;
 #action {^**ZZZZOTTT** **PING** %* appears on the ground before you!} {
-    #echo {   <efc>SPECIAL DELIVERY!!!! You have been sent a <dfc> %1};
+    #if {"$toggles[delivery_echo]" != "0"} {
+        #echo {   <efc>SPECIAL DELIVERY!!!! You have been sent a <dfc> %1};
+    };
+    #if {"$toggles[delivery_get]" == "1" && !$idle_flag} {
+        get all;
+    };
 } {2};
 
 #NOP -- Inventory;
@@ -38,6 +43,7 @@
     #if {"$guild" == "knight"} {bury corpse};
     #if {"$guild" == "juggernaut"} {deener;truck deener;fdeener};
     #if {"$guild" == "mage"} {cast corpse blast};
+    #if {"$guild" == "jedi"} {focus absorb energy};
     #if {"$guild" == "necromancer"} {
         preserve remains;
         #NOP -- If red spark hits, don't absorb it and save the corpse;
@@ -60,18 +66,36 @@
 #action {^You lift the drink to your mouth, but in your stomach} {#var my[drunk] 1} {2};
 #action {^You drink the wine and feel healed.$} {#var my[drunk] 0} {2};
 
-#action {^The effects of the%*blue capsule fade away.$} {#if !$idle_flag {swallow blue capsule}} {2};
-#action {^The effects of the%*orange capsule fade away.$} {#if !$idle_flag {swallow orange capsule}} {2};
+#action {^The effects of the%*blue capsule fade away.$} {#if {!$idle_flag && "$toggles[capsules]" == "1"} {swallow blue capsule}} {2};
+#action {^The effects of the%*orange capsule fade away.$} {#if {!$idle_flag && "$toggles[capsules]" == "1"} {swallow orange capsule}} {2};
+#action {^The effects of the%*green capsule fade away.$} {#if {!$idle_flag && "$toggles[capsules_green]" == "1"} {swallow green capsule}} {2};
 
 #NOP #action {Zosimus says: There, it is done, push your hand into the rump of the beast} {push hand into cows rump};
 
-#action {^%w begs you.} {#if !$idle_flag {#format {lower} {%l} {%1};unkeep blue;give blue to $lower;unkeep orange;give orange to $lower};} {6};
-#action {^The daemon hisses: Dost thou choose to graft with me %w?} {#format {graft} {%l} {%1};#if {"$user" == "$graft"} {say yes}};
+#NOP -- beg soul: hand over your Section Z capsules, toggle emote_capsules;
+#action {^%w begs you.}
+{
+    #if {!$idle_flag && "$toggles[emote_capsules]" != "0"}
+    {
+        #format {lower} {%l} {%1};
+        unkeep blue;
+        give blue to $lower;
+        unkeep orange;
+        give orange to $lower;
+    };
+} {6};
+#NOP -- toggle graft_yes: say yes when the daemon offers you a graft;
+#action {^The daemon hisses: Dost thou choose to graft with me %w?} {
+    #format {graft} {%l} {%1};
+    #if {"$user" == "$graft" && "$toggles[graft_yes]" != "0"} {
+        say yes;
+    };
+};
 #action {^%1 begins to follow %2\.$} {
     #format {follower} {%l} {%1};
     #if {"$user" == "$follower"} {#format {following} {%n} {%2}};
     #var mapFollow 1;
-} {2};;
+} {2};
 #action {^You stop following %1} {
     #unvar following;
     #var mapFollow 0;
@@ -94,32 +118,174 @@
     };
 };
 
-#NOP -- "$user leaves following $following" never states a direction -- that;
-#NOP -- direction was printed on an earlier line, so we will;
-#NOP -- walk backwards through the last 15 buffer lines for the first one that;
-#NOP -- isn't itself a "leaves following" line;
-#action {^%1 leaves following %2\.$} {
-    #if {"%1" == "$userCap" && "%2" == "$following" && $mapFollow} {
-        #local scan -1;
-        #var follow_dir {};
-        #while {$scan >= -15} {
-            #buffer get bufline ${scan};
-            #regex {$bufline} {leaves following} {
-                #math scan {$scan - 1};
-            } {
-                #regexp {$bufline} {^%* %w.} {
-                    #var follow_dir {&2};
+#NOP -- Leave messages that don't name the exit, as {start of the message} {map exit};
+#var follow_special_exits {
+    {draws a tile} {draw tile}
+    {leaves into the game} {press start}
+    {leaves by pausing their game} {pause game}
+    {leaves on a shuttle to} {board shuttle}
+};
+
+#var follow_directions {
+    {north} {n}
+    {northeast} {ne}
+    {northwest} {nw}
+    {south} {s}
+    {southeast} {se}
+    {southwest} {sw}
+    {east} {e}
+    {west} {w}
+    {up} {u}
+    {down} {d}
+};
+
+#NOP -- Puts the leader's last leave message in follow_leave, e.g. "leaves west" or "draws a tile".;
+#NOP -- Walks back up to 15 buffer lines. The "leaves following" lines right above are this move (ours and;
+#NOP -- the rest of the party), an older one of ours further up means this move had no leave line, so stop.;
+#NOP -- If the leader was following someone too, the leave line belongs to whoever they followed;
+#alias {.followFindLeave} {
+    #var follow_leave {};
+    #var follow_target {$following};
+    #var follow_scan -1;
+    #var follow_in_block 1;
+    #while {$follow_scan >= -15} {
+        #buffer get follow_bufline $follow_scan;
+        #math follow_scan {$follow_scan - 1};
+        #var follow_is_follow 0;
+        #regexp {$follow_bufline} {leaves following} {#var follow_is_follow 1};
+        #if {$follow_is_follow} {
+            #if {$follow_in_block} {
+                #regexp {$follow_bufline} {{(?:^|m)}$follow_target leaves following %w.} {
+                    #var follow_target {&2};
                 };
-                #local scan -99;
+            } {
+                #regexp {$follow_bufline} {{(?:^|m)}$userCap leaves following} {#var follow_scan -99};
+            };
+        } {
+            #var follow_in_block 0;
+            #regexp {$follow_bufline} {{(?:^|m)}$follow_target {leaves|draws} %*.} {
+                #var follow_leave {&2 &3};
+                #var follow_scan -99;
             };
         };
-        .followMapMove {$follow_dir};
+    };
+};
+
+#NOP -- Moves the map through the exit for a leave message from .followFindLeave, only if this map room has it:;
+#NOP -- the special list first, then the direction or exit word (leaves west, leaves portal), then the last;
+#NOP -- word against the room's exits (leaves through the portal -> enter portal).;
+#NOP -- No match means the map can't follow, so say so and leave the map where it is;
+#alias {.followLeaderMove} {
+    #NOP -- toggle map_follow, blank counts as on until toggles.tin sets the default;
+    #if {"$toggles[map_follow]" == "0"} {#return};
+    #var follow_words {%1};
+    #var follow_exit {};
+    #var follow_room_exits {};
+    #map get roomexits follow_room_exits;
+
+    #var follow_want {};
+    #foreach *follow_special_exits[] follow_phrase {
+        #regexp {$follow_words} {^$follow_phrase} {#var follow_want {$follow_special_exits[$follow_phrase]}};
+    };
+    #NOP -- Most shuttles are "board shuttle", but rooms with several shuttles like the Yavin landing pad;
+    #NOP -- name the destination, "leaves on a shuttle to fantasy" -> board fantasy;
+    #var follow_shuttle {};
+    #regexp {$follow_words} {^leaves on a shuttle to %w} {#var follow_shuttle {board &1}};
+    #if {"$follow_shuttle" != "" && "$follow_room_exits[$follow_shuttle]" != ""} {
+        #var follow_want {$follow_shuttle};
+    };
+    #if {"$follow_want" == ""} {
+        #var follow_word {$follow_words};
+        #replace follow_word {^leaves } {};
+        #var follow_want {$follow_word};
+        #foreach *follow_directions[] follow_dirname {
+            #if {"$follow_word" == "$follow_dirname"} {#var follow_want {$follow_directions[$follow_dirname]}};
+        };
+    };
+    #foreach *follow_room_exits[] follow_ex {
+        #if {"$follow_ex" == "$follow_want"} {#var follow_exit {$follow_ex}};
+    };
+
+    #if {"$follow_exit" == ""} {
+        #var follow_split {$follow_want};
+        #list follow_split {explode} { };
+        #var follow_last {$follow_split[-1]};
+        #var follow_found 0;
+        #foreach *follow_room_exits[] follow_ex {
+            #regexp {$follow_ex} {{(?:^| )}$follow_last{(?: |$)}} {
+                #math follow_found {$follow_found + 1};
+                #var follow_match {$follow_ex};
+            };
+        };
+        #if {$follow_found == 1} {#var follow_exit {$follow_match}};
+    };
+
+    #if {"$follow_exit" != ""} {
+        #map move {$follow_exit};
+    } {
+        #echo {<dfa>MAP: couldn't follow $following ($follow_words), no matching exit here. Type findhere if the map is lost.<088>};
+    };
+};
+
+#NOP -- Our own "leaves following" line means we are following that leader, so it also switches map follow;
+#NOP -- back on. TinTin forgets both after a reconnect while the game keeps us following;
+#action {^%1 leaves following %2\.$} {
+    #if {"%1" == "$userCap"} {
+        #var following {%2};
+        #var mapFollow 1;
+        #if {"$toggles[map_follow]" != "0"} {
+            .followFindLeave;
+            #if {"$follow_leave" != ""} {
+                .followLeaderMove {$follow_leave};
+            } {
+                #echo {<dfa>MAP: couldn't find where $following went. Type findhere if the map is lost.<088>};
+            };
+        };
     };
 } {1};
 
-#NOP -- Rewear the knight shield if you use the wrong one;
+#NOP -- Section Z moves us without a "leaves following" line. Only move the map when the leader's matching;
+#NOP -- leave line is right above, so pausing or starting the game yourself doesn't move it twice;
+#action {^You are now saved to Section Z with %w.} {
+    #if {$mapFollow && "$following" != ""} {
+        .followFindLeave;
+        #if {"$follow_leave" == "leaves into the game"} {.followLeaderMove {$follow_leave}};
+    };
+} {5};
+
+#NOP -- Also remembers the Section Z room you paused in. The pause line comes before the arcade's room line, so;
+#NOP -- room_short is still that room. Kept in xsz_pause_room (class global, saved in vars.tin) so it lasts;
+#NOP -- through ld or a lost connection. The Section Z bots use it to unpause and carry on (common/areas/sectionz.tin);
+#NOP -- The bot and the step it had reached are kept too (xsz_pause_bot, xsz_pause_step), so a room that shows up;
+#NOP -- more than once on the path can be told apart when it unpauses. The room's vnum (xsz_pause_vnum) is what;
+#NOP -- the title screen's unpause game exit should lead to, not every pause game exit on the map sets it;
+#action {^You press PAUSE on the game, saving the rest for later.} {
+    #NOP -- looked up before the class opens, so its working variables don't end up in vars.tin;
+    #var szp_vnum {@sz_room_vnum{$room_short}};
+    #class global open;
+    #var xsz_pause_room {$room_short};
+    #var xsz_pause_bot {};
+    #var xsz_pause_step 0;
+    #if {"$bot[active]" == "1"} {
+        #var xsz_pause_bot {$bot[alias]};
+        #var xsz_pause_step {$bot[step]};
+    };
+    #elseif {"$lastBot[alias]" != ""} {
+        #var xsz_pause_bot {$lastBot[alias]};
+        #var xsz_pause_step {$lastBot[step]};
+    };
+    #var xsz_pause_vnum {$szp_vnum};
+    #class global close;
+    .sz_paused;
+    #if {$mapFollow && "$following" != ""} {
+        .followFindLeave;
+        #if {"$follow_leave" == "leaves by pausing their game"} {.followLeaderMove {$follow_leave}};
+    };
+} {5};
+
+#NOP -- Rewear the knight shield if you use the wrong one, toggle knight_shield;
 #action {There is no reason to 'bash' here.} {
-    #if {$my[song][rounds] == 0} {
+    #if {$my[song][rounds] == 0 && "$toggles[knight_shield]" != "0"} {
         remove shield;give knight shield to $user;keep knight shield;wear knight shield;
     };
 } {2};
@@ -149,6 +315,8 @@
     };
 } {2};
 
+#NOP -- With an emote_ toggle off, toggle emote_decline answers no to whoever asked;
+#NOP -- Each answer's delay is named for the emote and the asker, whose name goes in when the emote comes. That way everyone asking gets their own answer;
 #action {^From afar, %w stares at you in %w Jesus Christ pose.$} {
     #if !$idle_flag {
         #format healtarget {%l} {%1};
@@ -157,7 +325,9 @@
             #action {^You need rest to use that power again.$} {tell $healtarget No, die.  Hmheal is on cooldown.} {2};
             #delay 2 {#unaction {^You need rest to use that power again.$}};
         } {
-            #delay tmpResponse {tell $healtarget No, die.  Hmheal is not currently being offered.} {3};
+            #if {"$toggles[emote_decline]" != "0"} {
+                #delay {emoteDeclineHeal%1} {tell %1 No, die.  Hmheal is not currently being offered.} {3};
+            };
         };
     };
 } {2};
@@ -170,7 +340,9 @@
             #action {^You need rest to use that power again.$} {tell $healtarget No, die.  Hmheal is on cooldown.} {2};
             #delay 2 {#unaction {^You need rest to use that power again.$}};
         } {
-            #delay tmpResponse {tell $healtarget No, die.  Hmheal is not currently being offered.} {3};
+            #if {"$toggles[emote_decline]" != "0"} {
+                #delay {emoteDeclineHeal%1} {tell %1 No, die.  Hmheal is not currently being offered.} {3};
+            };
         };
     };
 } {2};
@@ -183,7 +355,9 @@
             #action {^You must wait %* to use that ability.$} {tell $healtarget No, die.  (heal is on cooldown for another %%1.} {1};
             #delay 2 {#unaction {^You must wait %* to use that ability.$}};
         } {
-            #delay tmpResponse {tell $healtarget No, die.  Eternal heal is not currently being offered.} {3};
+            #if {"$toggles[emote_decline]" != "0"} {
+                #delay {emoteDeclineEheal%1} {tell %1 No, die.  Eternal heal is not currently being offered.} {3};
+            };
         };
     };
 } {2};
@@ -196,7 +370,9 @@
             #action {^You must wait %* to use that ability.$} {tell $healtarget No, die.  (heal is on cooldown for another %%1.} {1};
             #delay 2 {#unaction {^You must wait %* to use that ability.$}};
         } {
-            #delay tmpResponse {tell $healtarget No, die.  Eternal heal is not currently being offered.} {3};
+            #if {"$toggles[emote_decline]" != "0"} {
+                #delay {emoteDeclineEheal%1} {tell %1 No, die.  Eternal heal is not currently being offered.} {3};
+            };
         };
     };
 } {2};
@@ -206,21 +382,29 @@
         #if $toggles[emote_corpse] {
             #10 corpse_select
         } {
-            #delay tmpResponse {say Sorry, corpse sharing is not currently enabled.} {3};
+            #if {"$toggles[emote_decline]" != "0"} {
+                #delay {emoteDeclineCorpse%1} {say Sorry, corpse sharing is not currently enabled.} {3};
+            };
         };
     };
 } {2};
 
 
-#NOP -- Skill Training;
-#action {^To do so, type: tskill %1$} {#if {!$idle_flag} {tskill %1}} {2};
+#NOP -- Skill Training, toggle tskill;
+#action {^To do so, type: tskill %1$} {
+    #if {!$idle_flag && "$toggles[tskill]" != "0"} {
+        tskill %1;
+    };
+} {2};
 
 
-#NOP -- Mob Life Counting;
+#NOP -- Mob Life Counting, toggle beloch_echo;
 #action {^Beloch falters slightly but shakes off the assault.} {
-    #showme -------------------------------------------------;
-    #showme ---------        BELOCH LIFE DOWN         -------;
-    #showme -------------------------------------------------;
+    #if {"$toggles[beloch_echo]" != "0"} {
+        #showme -------------------------------------------------;
+        #showme ---------        BELOCH LIFE DOWN         -------;
+        #showme -------------------------------------------------;
+    };
 } {2};
 
 #NOP -- AUTO PULLING ROPE TO AND FROM PLAYER;
@@ -231,8 +415,21 @@
     #if {$toggles[teleport] && !$idle_flag} {pull rope};
 };
 
-#NOP -- Message for Pride of the Kwik-e Mart Wearing Off;
-#action {^The last of the oil leaks from your body.$} {eat pride} {2};
+#NOP -- Pride of the Kwik-E-Mart (Apu's store, Simpsons 2.0) wore off, eat another, toggle eat_pride.;
+#NOP -- With a Celestial Satchel of Balance in your last i, get one out of the satchel first;
+#action {^The last of the oil leaks from your body.$} {
+    #if {"$toggles[eat_pride]" != "0"} {
+        #if {!$idle_flag && "$inventory[satchel]" == "1"} {
+            get pride from celestial satchel of balance;
+        };
+        eat pride;
+    };
+} {2};
+
+#NOP -- inventory[satchel] is 1 while your last i listed a Celestial Satchel of Balance (the i alias sets it back to 0).;
+#NOP -- Inventory line: normal is " 1 *Celestial Satchel of Balance." and necro is " *Celestial Satchel of Balance".;
+#NOP -- In a shop i is the shop's price list, "12 : *Celestial Satchel of Balance   keeping", which counts too.;
+#action {^{\s*(?:\d+\s+)?\*?|\d+ +: \*?}Celestial Satchel of Balance{\.?(?: +(?:keeping|\d+))? *}$} {#var inventory[satchel] 1} {2};
 
 #NOP --- Play Cult;
 #action {Gargoyle <cgame>: The remaining roles were:} {#if {$toggles[cult] && !$idle_flag} {#delay 6 {cult join}}} {2};

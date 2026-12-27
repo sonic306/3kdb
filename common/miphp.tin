@@ -8,25 +8,33 @@
 #alias {tickhp} {
     #TICKER {update_status} {
         #math {idle} {$idle + 1};
-		#math {deadManTimeLeft} {$deadManTimeLeft - 1};
+		#NOP -- The deadman countdown stops at 0, and doesn't run at all while the deadman is off.;
+		#if {"$deadman_armed" != "0" && $deadManTimeLeft > 0} {#math {deadManTimeLeft} {$deadManTimeLeft - 1}};
         _update_idle;
 		_update_server;
     } {1};
     #TICKER {heartbeat} {
 		#if !$idle_flag {
 			_player_miphp;
-			_player_heartbeat;
-			_guild_heartbeat;
-			_common_heartbeat;
+			#NOP -- In the middle of a swim the game refuses every command, so these wait until you are out of the water.;
+			#NOP -- Asleep it does the same (bot_asleep in modules/map/maphelper.tin).;
+			#if {!@ride_busy{} && "$bot_asleep" != "1"} {
+				_player_heartbeat;
+				_guild_heartbeat;
+				_common_heartbeat;
+			};
 			_update_corpse_string;
 			_update_fight_status;
-			_strategy_heartbeat;
+			#if {!@ride_busy{} && "$bot_asleep" != "1"} {
+				_strategy_heartbeat;
+			};
 			#if {$eternal} {_update_eternal_status};
 			#if {$guild_miphp} {_guild_miphp};
 		};
 		
 		#var action_round $mip[round];
 		#if $draw[initiated] {
+			#if {"$toggles[xpbar]" == "1"} {.xpbar_update};
 			#if {"$draw[hpbar][active]" == "on"} {draw_hpbar};
 			#if {"$draw[ticker][active]" == "on"} {draw_ticker};
 		};
@@ -42,14 +50,26 @@
     #if !$cmbt[affects][tactician] {#replace tmpProfString {TAC } {}};
 };
 
+#NOP -- @roundTotal{}: the fight's round counting rounds from before the mob broke off and came back (modules/mip/stats.tin);
+#NOP -- Right after a kill the game still sends the dead mob's last round. That shows as 0 until the next fight's first round;
+#function {roundTotal} {
+    #if {"$round_carry_dead[round]" != "" && $mip[round] >= $round_carry_dead[round]} {
+        #return 0;
+    };
+    #if {&mip[total_round] && "$round_carry[name]" == "$enemy[name]"} {
+        #return $mip[total_round];
+    };
+    #return $mip[round];
+};
+
 #alias {_update_fight_status} {
 	#var mob_string[name] $enemy[name];
-	#var mob_string[round] $mip[round];
+	#var mob_string[round] @roundTotal{};
 	#var mob_string[affects] {};
-	#if $mob[enrage] {#cat mob_string[affects] {Enraged}};
-	#if $mob[noxious-cloud] {#cat mob_string[affects] {Nox. Cloud}};
-	#if $incombat {
-		#var fight_string <ffb>Round $mip[round] vs. $enemy[name]<088>;
+	#if {"$mob[enrage]" == "1"} {#cat mob_string[affects] {Enraged}};
+	#if {"$mob[noxious-cloud]" == "1"} {#cat mob_string[affects] {Nox. Cloud}};
+	#if {"$incombat" == "1"} {
+		#var fight_string <ffb>Round @roundTotal{} vs. $enemy[name]<088>;
 	} {
 		#var fight_string <dfc> === NOT IN COMBAT === <edb>(Last: $enemy[last][name])<088>;
 	};	
@@ -71,13 +91,18 @@
 	#if     {$idle_sec < 10}{#var idle_sec 0$idle_sec};
 	#format {idle_cap}      {%+4s}  {<268>[<128>$idle_hr<268>:<128>$idle_min<268>:<128>$idle_sec<268>]<088>};
 
-	#math   {deadManTimeLeft_hr}       {$deadManTimeLeft / 3600};
-	#math   {deadManTimeLeft_min}      {$deadManTimeLeft % 3600 / 60};
-	#math   {deadManTimeLeft_sec}      {$deadManTimeLeft % 60};
-	#if     {$deadManTimeLeft_hr < 10} {#var deadManTimeLeft_hr  0$deadManTimeLeft_hr};
-	#if     {$deadManTimeLeft_min < 10}{#var deadManTimeLeft_min 0$deadManTimeLeft_min};
-	#if     {$deadManTimeLeft_sec < 10}{#var deadManTimeLeft_sec 0$deadManTimeLeft_sec};
-	#format {deadManTimeLeft_cap}      {%+4s}  {<268>[<128>$deadManTimeLeft_hr<268>:<128>$deadManTimeLeft_min<268>:<128>$deadManTimeLeft_sec<268>]<088>};
+	#NOP -- With the deadman off, the status bar shows OFF in place of the time left.;
+	#if {"$deadman_armed" == "0"} {
+		#var {deadManTimeLeft_cap} {<268>[<118>OFF<268>]<088>};
+	} {
+		#math   {deadManTimeLeft_hr}       {$deadManTimeLeft / 3600};
+		#math   {deadManTimeLeft_min}      {$deadManTimeLeft % 3600 / 60};
+		#math   {deadManTimeLeft_sec}      {$deadManTimeLeft % 60};
+		#if     {$deadManTimeLeft_hr < 10} {#var deadManTimeLeft_hr  0$deadManTimeLeft_hr};
+		#if     {$deadManTimeLeft_min < 10}{#var deadManTimeLeft_min 0$deadManTimeLeft_min};
+		#if     {$deadManTimeLeft_sec < 10}{#var deadManTimeLeft_sec 0$deadManTimeLeft_sec};
+		#format {deadManTimeLeft_cap}      {%+4s}  {<268>[<128>$deadManTimeLeft_hr<268>:<128>$deadManTimeLeft_min<268>:<128>$deadManTimeLeft_sec<268>]<088>};
+	};
 };
 
 #alias {_update_health} {

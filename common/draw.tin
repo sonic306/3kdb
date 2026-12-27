@@ -7,12 +7,22 @@
 #var draw[chat][active] on;
 #var draw[chat][size] .2;
 #var draw[map][active] on;
+#NOP -- hidemap is saved with the other toggles, and this file reloads at every login;
+#if {"$toggles[hidemap]" == "1"}
+{
+    #var draw[map][active] off;
+};
 #var draw[map][position] top;
 #var draw[map][size] .3;
 #var draw[hpbar][active] on;
 #var draw[room][active] on;
 #var draw[ticker][active] on;
 #var draw[caption][active] on;
+#NOP -- hidecaption is saved the same way as hidemap;
+#if {"$toggles[hidecaption]" == "1"}
+{
+    #var draw[caption][active] off;
+};
 #var draw[mobile][active] 0;
 #var draw[status][active] on;
 #var draw[strategy][active] on;
@@ -23,19 +33,43 @@
 
 #if {"${caption[tab]}" === ""} {#var caption[tab] general};
 
-#var caption_toggle[corpses][active] 1;
-#var caption_toggle[eternal][active] 1;
-#var caption_toggle[strategy][active] 1;
-#var caption_toggle[bot][active] 1;
-#var caption_toggle[bot_cycle][active] 1;
-#var caption_toggle[map][active] 1;
+#NOP -- Every item the General tab can show. on is whether it shows by default, order is where it goes.;
+#NOP -- Items in the same group sit on the lines right under each other, with no blank line between them;
+#var caption_items {
+    {corpses} {{on} {1} {order} {1} {group} {} {desc} {Corpse count with the skull line, and where they are}}
+    {corpses_plain} {{on} {0} {order} {2} {group} {} {desc} {Where your corpses are, like C: 36, without the skull line}}
+    {eternal} {{on} {1} {order} {3} {group} {} {desc} {Epowers, green when ready. Eternal only, pick them with caption-epowers}}
+    {bot} {{on} {1} {order} {4} {group} {} {desc} {Bot status and playercheck icons, path and kills in one block}}
+    {bot_status} {{on} {0} {order} {5} {group} {bot} {desc} {Bot Status line: RUNNING, PAUSED or OFF}}
+    {playercheck} {{on} {0} {order} {6} {group} {bot} {desc} {Playercheck line: ACTIVE or OFF, while a bot runs}}
+    {loop} {{on} {0} {order} {7} {group} {bot} {desc} {Loop line: ON or OFF, while a bot runs}}
+    {bot_stats} {{on} {0} {order} {8} {group} {bot} {desc} {Bot path and kills lines, while a bot runs}}
+    {xp} {{on} {1} {order} {9} {group} {} {desc} {XP tracker, when no bot is running}}
+    {strategy} {{on} {1} {order} {10} {group} {} {desc} {Your active strategies}}
+    {bot_cycle} {{on} {1} {order} {11} {group} {} {desc} {Bots in the bot cycler}}
+    {map} {{on} {1} {order} {12} {group} {} {desc} {Blank line at the end of the panel}}
+};
 
-#var caption_toggle[corpses][order] 1;
-#var caption_toggle[eternal][order] 2;
-#var caption_toggle[bot][order] 3;
-#var caption_toggle[strategy][order] 4;
-#var caption_toggle[bot_cycle][order] 5;
-#var caption_toggle[map][order] 6;
+#NOP -- Sets each item to its default, then to what you picked with caption+, caption- and caption-layout.;
+#NOP -- Your picks are kept in caption[show], which is saved in vars.tin with the rest of caption;
+#alias {.caption_apply}
+{
+    #foreach {*caption_items[]} {tmpCapKey}
+    {
+        #var caption_toggle[$tmpCapKey][active] $caption_items[$tmpCapKey][on];
+        #var caption_toggle[$tmpCapKey][order] $caption_items[$tmpCapKey][order];
+        #var caption_toggle[$tmpCapKey][group] {$caption_items[$tmpCapKey][group]};
+        #if {&caption[show][$tmpCapKey]}
+        {
+            #var caption_toggle[$tmpCapKey][active] $caption[show][$tmpCapKey];
+        };
+    };
+    #if {"$caption[style]" == ""}
+    {
+        #var caption[style] default;
+    };
+};
+.caption_apply;
 #format caption_title_string {%+9sGeneral    Bot    Map%-9s};
 
 #NOP -- Mouse press events;
@@ -83,73 +117,234 @@
     init_screen;
 };
 
+#NOP -- @draw_ticker_rows{}: the ticker's lines, 3 at least. At login the ticker has no lines yet and;
+#NOP -- &ticker_data[] stays as text, which made halfchat and bigchat come back the normal size after ld;
+#function {draw_ticker_rows} {
+    #var result 3;
+    #if {&{ticker_data}} {
+        #if {&ticker_data[] > 3} {
+            #var result &ticker_data[];
+        };
+    };
+};
+
 #NOP Calculate various area dimensions, called on start and SCREEN RESIZE;
 #alias init_screen {
     #screen get rows screen[height];
     #screen get cols screen[width];
 
-    #NOP -- If the screen width is less than 100, we can assume it's mobile so we'll draw differently;
-    #NOP -- The map will reduce by 5 rows and the status window will be larger so items like;
-    #NOP -- corpses don't get cutoff.;
+    #NOP -- Phone detection: readable play and gauges on phones, targeting iPhone 17 Pro;
+    #NOP -- in portrait/landscape terminals over SSH/tmux. Detect terminal cells,;
+    #NOP -- not device identity or pixel size: font, keyboard and tmux affect these.;
+    #NOP -- Width <= 75 selects portrait first, otherwise height <= 20 selects;
+    #NOP -- landscape, otherwise desktop. Detection always runs, but nothing changes;
+    #NOP -- unless toggle phone or phone_layout is on. phone_layout is on by default.;
+    #NOP -- Human/AI maintainers: keep detection here and reset both values on resize.;
+    #NOP -- Extend using measured rows/cols and check 75/76 cols and 20/21 rows,;
+    #NOP -- rotation, desktop reattach, pane toggles and mapFull entry/exit.;
+    #if {$screen[width] <= 75} {
+        #var draw[mobile][active] 1;
+        #var draw[mobile][mode] portrait;
+    } {
+        #if {$screen[height] <= 20} {
+            #var draw[mobile][active] 1;
+            #var draw[mobile][mode] landscape;
+        } {
+            #var draw[mobile][active] 0;
+            #var draw[mobile][mode] desktop;
+        };
+    };
 
-    #if {$screen[width] < 100} {#var draw[mobile][active] 1;};
+    #NOP -- phone_layout is the portrait phone layout: 5 chat rows and no side column. It's on by default, and;
+    #NOP -- the first draw at login comes before the saved defaults are filled in, so only a 0 turns it off;
+    #var draw[mobile][layout] 0;
+    #if {"$toggles[phone_layout]" != "0" && "$draw[mobile][mode]" == "portrait"} {
+        #var draw[mobile][layout] 1;
+    };
 
-    #format chat[rows] {%d} {$screen[height] * $draw[chat][size]};
-    #math chat[height] {$chat[rows] + 1};
-    #math chat[rows] {$chat[rows] - 1};
-    
+    #NOP -- The side column (map and caption) goes when nothing should be in it. Toggle phone;
+    #NOP -- drops it on any phone screen, phone_layout in portrait, and hidemap with hidecaption;
+    #NOP -- drops it everywhere. The pane settings themselves never change here, so going back;
+    #NOP -- to a PC shows whatever panes were showing there before.;
+    #var draw[side][hidden] 0;
+    #if {$draw[mobile][layout]} {
+        #var draw[side][hidden] 1;
+    };
+    #if {"$toggles[phone]" == "1" && $draw[mobile][active]} {
+        #var draw[side][hidden] 1;
+    };
+    #if {"$draw[map][active]" == "off" && "$draw[caption][active]" == "off"} {
+        #var draw[side][hidden] 1;
+    };
+
+    #NOP -- hidechat hides the chat window and hideticker the Idle/Deadman box. Only the drawing goes,;
+    #NOP -- chat is still logged and tracked and the timers still run. hidechat keeps the one row;
+    #NOP -- TELLS/PARTY/CLAN/GUILD/HM header, which still lights up, unless hidechat_header is on too;
+    #var draw[chat][active] on;
+    #var draw[chat][header] 0;
+    #if {"$toggles[hidechat]" == "1"} {
+        #var draw[chat][active] off;
+        #if {"$toggles[hidechat_header]" != "1"} {
+            #var draw[chat][header] 1;
+        };
+    };
+    #var draw[ticker][active] on;
+    #if {"$toggles[hideticker]" == "1"} {
+        #var draw[ticker][active] off;
+    };
+
+    #NOP -- bigchat and halfchat need the map in its top spot, there's no room for it under the chat.;
+    #NOP -- With the chat hidden there's no chat to go under, so the map goes on top then too;
+    #var draw[map][istop] 0;
+    #if {"$draw[map][position]" == "top" || "$toggles[bigchat]" == "1" || "$toggles[halfchat]" == "1" || "$draw[chat][active]" == "off"} {
+        #var draw[map][istop] 1;
+    };
+
+    #if {$draw[mobile][layout]} {
+        #var chat[rows] 5;
+        #math chat[height] {$chat[rows] + 2};
+    } {
+        #format chat[rows] {%d} {$screen[height] * $draw[chat][size]};
+        #math chat[height] {$chat[rows] + 1};
+        #math chat[rows] {$chat[rows] - 1};
+    };
+
     #NOP -- If map width isn't set, make it 33%;
     #if {$map[widthperc] > 0} {#NOP} {#var map[widthperc] .33};
     #format map[width] {%d} {$map[widthperc] * $screen[width]};
     #math map[left] {$screen[width] - $map[width]};
 
-   
     #format map[height] {%d} {$draw[map][size] * $screen[height]};
 
-    #if {"$draw[map][active]" == "on"} {
-        #if {"$draw[map][position]" == "top"} {
+    #NOP -- The room strip under the map has a line for each of the map_area, map_room, map_notes and map_cmds toggles that is on.;
+    #NOP -- The map box has room for a strip of two lines, so draw_room[extra] is how many more or fewer it has.;
+    #NOP -- More lines take their rows from the map, so the box and the caption under it keep their size (draw_room[less] stays 0).;
+    #NOP -- Fewer lines make the box shorter by draw_room[less], which is below 0 then. With all four off the strip goes.;
+    #var draw_room[lines] 0;
+    #foreach {map_area;map_room;map_notes;map_cmds} {draw_room_tg} {
+        #if {"$toggles[$draw_room_tg]" != "0"} {
+            #math draw_room[lines] {$draw_room[lines] + 1};
+        };
+    };
+    #if {$draw_room[lines] > 0} {
+        #var draw[room][active] on;
+        #math draw_room[extra] {$draw_room[lines] - 2};
+    } {
+        #var draw[room][active] off;
+        #var draw_room[extra] 0;
+    };
+    #var draw_room[less] 0;
+    #if {$draw_room[extra] < 0} {
+        #var draw_room[less] $draw_room[extra];
+    };
+    #if {"$draw[map][active]" == "on" && !$draw[side][hidden]} {
+        #if {$draw[map][istop]} {
             #var map[top] 2;
         } {
             #math map[top] {$chat[height] + 2};
         };
         #if {"$draw[room][active]" == "on"} {
-            #math map[bottom] {$map[top] + $map[height] + 2};
+            #math map[bottom] {$map[top] + $map[height] + 2 + $draw_room[less]};
         } {
             #math map[bottom] {$map[top] + $map[height]};
         };
-        
     } {
         #var map[top] 0;
         #var map[bottom] 0;
+        #NOP -- caption[top] comes from map[bottom]. With the map on the side chat is full width, so stay under it;
+        #if {!$draw[map][istop]} {
+            #var map[bottom] $chat[height];
+        };
     };
 
-    
     #if {"$draw[hpbar][active]" == "on"} {
         #list {hpbar[prompt]} {size} {hpbar[height]};
+        #NOP -- The XP line (toggle xpbar, common/xpbar.tin) takes one more row below the guild's own lines.;
+        #var hpbar[extra] 0;
+        #if {"$toggles[xpbar]" == "1"} {
+            #var hpbar[extra] 1;
+            #math hpbar[height] {$hpbar[height] + 1};
+        };
     } {
         #var hpbar[height] 0;
+        #var hpbar[extra] 0;
     };
 
-    #NOP -- Ticker goes right under the chatlog;
+    #NOP -- With the caption hidden, the map stretches down the whole right side. Its box ends on the row;
+    #NOP -- the caption panel would have ended on, just above the line over the hpbar;
+    #if {"$draw[map][active]" == "on" && "$draw[caption][active]" == "off" && !$draw[side][hidden] && $draw[map][istop]} {
+        #math tmpMapLast {$screen[height] - $hpbar[height] - 2};
+        #if {"$draw[room][active]" == "on"} {
+            #math tmpMapLast {$tmpMapLast - 1};
+        };
+        #if {$tmpMapLast > $map[bottom]} {
+            #var map[bottom] $tmpMapLast;
+        };
+    };
+
+    #NOP -- halfchat gives the chat and the Idle/Deadman box the top half of the space above the hpbar,;
+    #NOP -- and game text the bottom half. The toggles turn each other off, bigchat wins if both are set.;
+    #NOP -- A screen too short for it keeps the normal size;
+    #if {"$toggles[halfchat]" == "1" && "$draw[chat][active]" == "on"} {
+        #math tmpHalfBottom {$hpbar[height] + 1};
+        #if {$tmpHalfBottom < 2} {
+            #var tmpHalfBottom 2;
+        };
+        #math tmpHalfRows {($screen[height] - $tmpHalfBottom) / 2 - 1};
+        #format tmpHalfRows {%d} {$tmpHalfRows};
+        #if {"$draw[ticker][active]" == "on"} {
+            #math tmpHalfRows {$tmpHalfRows - @draw_ticker_rows{} - 1};
+        };
+        #if {$tmpHalfRows > $chat[rows]} {
+            #var chat[rows] $tmpHalfRows;
+        };
+    };
+
+    #NOP -- bigchat stretches the chat and the Idle/Deadman box down to the hpbar. tt++ always needs one;
+    #NOP -- row for game text, so the box's bottom border sits on that row, and .bigchat_hold keeps it;
+    #NOP -- hidden. Without the Idle/Deadman box there's no border to cover it, so it stays one row up;
+    #NOP -- with game text showing. A screen too short for any of it keeps the normal size;
+    #var draw[bigchat][cover] 0;
+    #if {"$toggles[bigchat]" == "1" && "$draw[chat][active]" == "on"} {
+        #math tmpBigBottom {$hpbar[height] + 1};
+        #if {$tmpBigBottom < 2} {
+            #var tmpBigBottom 2;
+        };
+        #if {"$draw[ticker][active]" == "on"} {
+            #math tmpBigRows {$screen[height] - $tmpBigBottom - 1};
+            #math tmpBigRows {$tmpBigRows - @draw_ticker_rows{} - 1};
+        } {
+            #math tmpBigRows {$screen[height] - $tmpBigBottom - 2};
+        };
+        #if {$tmpBigRows > $chat[rows]} {
+            #var chat[rows] $tmpBigRows;
+            #if {"$draw[ticker][active]" == "on"} {
+                #var draw[bigchat][cover] 1;
+            };
+        };
+    };
+
+    #NOP -- Ticker goes right under the chatlog. With the chat hidden it goes under the header row, or at;
+    #NOP -- the very top with no header. chat[height] is how many rows the chat uses at the top;
     #if {"$draw[chat][active]" == "on"} {
         #math chat[height] {$chat[rows] + 1};
         #math ticker[top] {$chat[height]};
-        #math ticker[bottom] {$ticker[top] + @max{&ticker_data[];3} + 1};
-        #if {"$draw[map][active]" == "on" && "$draw[map][position]" == "top"} {
-            #math {chat[right]} {-$map[width]-1};
-            #var ticker[right] $chat[right];
-        } {
-            #var chat[right] -1;
-            #var ticker[right] -1;
-        }
     } {
-        #var ticker[top] 1;
-        #math ticker[bottom] {$ticker[top] + @max{&ticker_data[];3} + 1};
-        #var chat[height] 0
+        #var chat[height] $draw[chat][header];
+        #math ticker[top] {$chat[height] + 1};
+    };
+    #math ticker[bottom] {$ticker[top] + @draw_ticker_rows{} + 1};
+    #NOP -- Hiding the map keeps this column for the caption, so chat stays out of it;
+    #if {$draw[map][istop] && !$draw[side][hidden]} {
+        #math {chat[right]} {-$map[width]-1};
+        #var ticker[right] $chat[right];
+    } {
+        #var chat[right] -1;
+        #var ticker[right] -1;
     };
 
     #NOP -- The caption goes right below the map;
-    #if {"$draw[caption][active]" == "on"} {
+    #if {"$draw[caption][active]" == "on" && !$draw[side][hidden]} {
         #math caption[top] {$map[bottom] + 2};
         #math caption[bottom] {-3 - $hpbar[height]};
         #var caption[left] $map[left];
@@ -162,34 +357,58 @@
     #screen clear all;
     #buffer end;
 
-    #NOP -- If there is the chat window, split the # of rows required to display it;
-    #if {"$draw[chat][active]" == "on"} {
-        #math split[top] {$chat[height]};
+    #NOP -- Game text starts under the chat window, or under the ticker when it's showing;
+    #if {"$draw[ticker][active]" == "on"} {
+        #var split[top] $ticker[bottom];
     } {
-        #var split[top] 0;
+        #var split[top] $chat[height];
     };
 
-    #NOP -- If there is a ticker, then adjust the split;
-    #if {"$draw[ticker][active]" == "on"} {#math split[top] {$split[top] + @max{&ticker_data[];3} + 1}};
-    
-    #math 	split[bottom]	{$hpbar[height] + 1};
+    #NOP -- bigchat's game text row is the box's bottom border row;
+    #if {"$draw[bigchat][cover]" == "1"} {
+        #math split[top] {$split[top] - 1};
+    };
+
+    #math split[bottom] {$hpbar[height] + 1};
     #var split[bottom] {@max{2;$split[bottom]}};
-    
-    #var    split[left]     0;
-    #math 	split[right]	{$map[width] + 1};
+
+    #var split[left] 0;
+
+    #NOP -- With no side column, game output and input get the full width;
+    #if {$draw[side][hidden]} {
+        #var split[right] 0;
+    } {
+        #math split[right] {$map[width] + 1};
+    };
 
     #NOP -- The map room details goes right inside the map area;
-    #math draw_room[top] {$map[bottom] - 1};
-    #var  draw_room[bottom] {$map[bottom]};
+    #math draw_room[top] {$map[bottom] - 1 - $draw_room[extra]};
+    #var draw_room[bottom] {$map[bottom]};
     #math draw_room[left] {$map[left] + 2};
-    
-    
-    #split 	$split[top] $split[bottom] $split[left] $split[right];
+
+    #split $split[top] $split[bottom] $split[left] $split[right];
 
     init_map;
     init_hpbar;
     #var draw[initiated] 1;
     draw_all;
+    .bigchat_hold;
+};
+
+#NOP -- .bigchat_hold hides game text under bigchat's box. It scrolls the scrollback up one line, and tt++;
+#NOP -- doesn't draw new game text while it's scrolled up. The text still gets logged, saved to the;
+#NOP -- scrollback and seen by actions as normal. Pressing enter jumps back to the end, so the deadman;
+#NOP -- input event (modules/deadman/deadman.tin) runs this again right after. The jump redraws the game;
+#NOP -- text row and blanks the hpbar line under it, so both get drawn again. Turning bigchat off runs;
+#NOP -- init_screen, whose #buffer end shows everything that came in;
+#alias {.bigchat_hold} {
+    #if {"$draw[bigchat][cover]" == "1"} {
+        #buffer up 1;
+        draw_ticker;
+        #if {"$draw[hpbar][active]" == "on"} {
+            draw_hpbar;
+        };
+    };
 };
 
 #alias caption-help {
@@ -212,6 +431,13 @@
     #echo {$tmpItem};
     #format tmpItem {%-15s %-50s} {    <fbc>caption--} {<ddd>Lower an item up on the display. (soon-TH)<088>};
     #echo {$tmpItem};
+    #format tmpItem {%-15s %-50s} {    <bfc>caption-layout} {<ddd>joao or default: load a whole layout of items, epowers and icons<088>};
+    #echo {$tmpItem};
+    #format tmpItem {%-15s %-50s} {    <bfc>caption-style} {<ddd>labeled or default: the icons on the Bot tab<088>};
+    #echo {$tmpItem};
+    #format tmpItem {%-15s %-50s} {    <bfc>caption-epowers} {<ddd>List the epowers and pick which ones the caption shows<088>};
+    #echo {$tmpItem};
+    #echo {\n <dee>Your picks are saved for each character.<088>};
 
     #echo {    <cde>=============================================<088>};
 };
@@ -229,7 +455,7 @@
         };
     };
     #foreach *tmpList[] item {
-        #echo {  <efc>[$item]<088> : <bfb>$tmpList[$item]<088>};
+        .caption_list_line {$tmpList[$item]};
     };
 
     #echo {\n<ddd>Available caption data to add with <afc>caption+<088>};
@@ -245,10 +471,11 @@
         #echo {\n<fbb>You have added all available captions. Remove them with <afc>caption-<088>};
     } {
         #foreach *tmpList[] item {
-            #echo {  <efc>[$item]<088> : <bfb>$tmpList[$item]<088>};
+            .caption_list_line {$tmpList[$item]};
         };
     };
 
+    #echo {\n<ddd>Layout: <bfb>$caption[style]<ddd> bot tab icons. <afc>caption-layout joao<ddd> loads the whole joao layout.<088>};
     #echo {\n<ddd>Type <cfd>caption-help <ddd>to see all available commands.<088>};
     #echo {    <ced>=======================================<088>};
 };
@@ -262,7 +489,18 @@
             #echo {   <ffc>  $tmpLookup <ded> is already active in the caption data.<088>};
         } {
             #var caption_toggle[$tmpLookup][active] 1;
+            #var caption[show][$tmpLookup] 1;
             #echo {   <ffc>  $tmpLookup <bfc> has been added to the caption data.<088>};
+            #NOP -- corpses already has the plain corpse line under its skull line, so only one of the two shows;
+            #if {"$tmpLookup" == "corpses" || "$tmpLookup" == "corpses_plain"} {
+                #if {"$tmpLookup" == "corpses"} {#var tmpCapOther corpses_plain} {#var tmpCapOther corpses};
+                #if {$caption_toggle[$tmpCapOther][active]} {
+                    #var caption_toggle[$tmpCapOther][active] 0;
+                    #var caption[show][$tmpCapOther] 0;
+                    #echo {   <ffc>  $tmpCapOther <dbb> has been removed, it shows the same corpses.<088>};
+                };
+            };
+            .caption_redraw;
         };
     };
 } {3};
@@ -274,13 +512,90 @@
     } {
         #if {$caption_toggle[$tmpLookup][active]} {
             #var caption_toggle[$tmpLookup][active] 0;
+            #var caption[show][$tmpLookup] 0;
             #echo {   <ffc>  $tmpLookup <dbb> has been removed from the caption data.<088>};
+            .caption_redraw;
         } {
             #echo {   <ffc>  $tmpLookup <ded> has already been removed from the caption data.<088>};
         };
     };
 } {3};
 
+
+#alias {.caption_list_line}
+{
+    #format tmpItem {  <efc>%-14s<088> <bfb>%s<088>} {%1} {$caption_items[%1][desc]};
+    #echo {$tmpItem};
+};
+
+#alias {.caption_redraw}
+{
+    #if {$draw[initiated] && "$draw[caption][active]" == "on"}
+    {
+        #if {$eternal}
+        {
+            _update_eternal_status;
+        };
+        _update_caption_data;
+    };
+};
+
+#NOP -- caption-layout loads a whole look at once. default is the 3kdb panel.;
+#NOP -- joao has no skull line, labeled Bot Status, Playercheck and Loop lines, and HA, IMMORTALITY and EMBIGGEN epowers.;
+#NOP -- Anything can still be changed after with caption+, caption-, caption-style and caption-epower+;
+#alias {caption-layout}
+{
+    #format tmpLayout {%l} {%0};
+    #format tmpLayout {%p} {$tmpLayout};
+    #switch {"$tmpLayout"}
+    {
+        #case {"default"}
+        {
+            #unvar caption[show];
+            #var caption[style] default;
+            #unvar caption[epowers];
+            #var caption[epowers_set] 0;
+        };
+        #case {"joao"}
+        {
+            #unvar caption[show];
+            #var caption[show][corpses] 0;
+            #var caption[show][corpses_plain] 1;
+            #var caption[show][bot] 0;
+            #var caption[show][bot_status] 1;
+            #var caption[show][playercheck] 1;
+            #var caption[show][loop] 1;
+            #var caption[show][bot_stats] 1;
+            #var caption[style] labeled;
+            #var caption[epowers] {$eternal_epowers_joao};
+            #var caption[epowers_set] 1;
+        };
+        #default
+        {
+            #echo {<ddd>Usage: <afc>caption-layout joao<ddd> or <afc>caption-layout default<088>};
+            #return;
+        };
+    };
+    .caption_apply;
+    #echo {<cfb>   -----  Caption layout: $tmpLayout  -----<088>};
+    .caption_redraw;
+};
+
+#NOP -- caption-style picks the Bot tab icons. labeled shows RUNNING, PAUSED and a warning sign for playercheck off.;
+#NOP -- default is the 3kdb look;
+#alias {caption-style}
+{
+    #format tmpStyle {%l} {%0};
+    #format tmpStyle {%p} {$tmpStyle};
+    #if {"$tmpStyle" != "default" && "$tmpStyle" != "labeled"}
+    {
+        #echo {<ddd>Usage: <afc>caption-style labeled<ddd> or <afc>caption-style default<ddd>. Now: <bfb>$caption[style]<088>};
+        #return;
+    };
+    #var caption[style] $tmpStyle;
+    #echo {<cfb>   -----  Bot tab icons: $tmpStyle  -----<088>};
+    .caption_redraw;
+};
 
 #NOP -- Placeholder for the caption ++ and and -- when I have a moment;
 #NOP    #alias caption++ {        ;
@@ -289,23 +604,26 @@
 #NOP            #echo {   <ffc>  $tmpLookup <eab> was not found in the caption data. Check spelling and try again.<088>};        ;
 #NOP        } {        ;
 #NOP            #if {$caption_toggle[$tmpLookup][order] > 1} {        ;
-#NOP                #var oldIndexA $caption_toggle[$tmpLookup][order];        ;
+#NOP                #var oldIndexA $caption_toggle[$tmpLookup][order];
 #NOP                #math newIndexA {$oldIndexA - 1};        ;
-#NOP                #var oldIndexB_key $caption_order[$newIndexA];        ;
+#NOP                #var oldIndexB_key $caption_order[$newIndexA];
 #NOP                        ;
 #NOP                #math newIndexA {$oldIndexA - 1};        ;
-#NOP                #var caption_toggle[$tmpLookup][active] 0;        ;
+#NOP                #var caption_toggle[$tmpLookup][active] 0;
 #NOP                #echo {   <ffc>  $tmpLookup <dbb> has been removed from the caption data.<088>};        ;
 #NOP            } {        ;
 #NOP                #echo {   <ffc>  $tmpLookup <ded> is already at the top of the order.<088>};        ;
-#NOP            };        ;
-#NOP        };        ;
-#NOP    } {2};        ;
+#NOP            };
+#NOP        };
+#NOP    } {2};
 
 
 #alias {mapFull} {
-    #NOP -- We will start a dummy server port with the map layout and send commands for seed data;
-    #echo {<ffc>------------------ INITIALIZING FULL MAP ------------------<088>};
+    #NOP -- Full-screen map owns a separate port session and its own vtmap layout.;
+    #NOP -- Preserve upstream seeding/sender setup below. Portrait sidebar suppression;
+    #NOP -- applies to the game session, not this optional map viewer.;
+    #NOP -- Working copy of mapFull, see common/draw_mapFull.tin;
+    #echo {<ffc>------------------ INITIALIZING FULL MAP 2 ------------------<088>};
     #info session save;
     #math map[fullLower] {$screen[height] - 2};
     #map get roomvnum map[full][startVnum];
@@ -313,6 +631,20 @@
     #port {init} {port_mapFull} {0};
     #delay 1 {
         #{port_mapFull} {#var parentSession $info[SESSION][NAME]};
+
+        #NOP -- Seed the child session explicitly.  A port session does;
+        #NOP -- not inherit parent variables, which is what the undefined;
+        #NOP -- @gts calls in the original file were reaching for.;
+        #NOP -- A session name in the selector is resolved before variables;
+        #NOP -- are substituted, so #{$parentSession} never reaches this;
+        #NOP -- session.  Bake the real name into a sender alias here,;
+        #NOP -- where the expansion happens parent side, exactly the way;
+        #NOP -- area and startVnum below are passed across.;
+        #{port_mapFull} {#alias {.mapFullSend} {#{$info[SESSION][NAME]} {%0}}};
+
+        #{port_mapFull} {#var area {$area}};
+        #{port_mapFull} {#var map[full][startVnum] {$map[full][startVnum]}};
+
         #{port_mapFull} {#read common/draw_mapFull.tin};
         #{port_mapFull} {#alias mapFull {#ses -;#zap port_mapFull;}};
         #{port_mapFull} {_init_mapFull};
@@ -329,10 +661,14 @@
 };
 
 #alias draw_all {
+    #NOP -- Chat and HP gauges always draw, the side column only when it's showing;
     #if {"$draw[hpbar][active]" == "on"} { draw_hpbar };
-    #if {"$draw[chat][active]" == "on"} { draw_chat };
-    #if {"$draw[caption][active]" == "on"} { _update_caption_data;draw_caption};
-    #if {"$draw[room][active]" == "on"} { draw_room };
+    #if {"$draw[chat][active]" == "on" || "$draw[chat][header]" == "1"} { draw_chat };
+
+    #if {!$draw[side][hidden]} {
+        #if {"$draw[caption][active]" == "on"} { _update_caption_data;draw_caption};
+        #if {"$draw[room][active]" == "on"} { draw_room };
+    };
 };
 
 #NOP calculate hpbar size and draws initial line above hpbar area;
@@ -350,7 +686,11 @@
 
 #alias draw_hpbar {
     #loop 1 $hpbar[height] index {
-        #var prompt $hpbar[prompt][+$index];
+        #if {$hpbar[extra] && $index == $hpbar[height]} {
+            #var prompt $xpbar_line;
+        } {
+            #var prompt $hpbar[prompt][+$index];
+        };
         #math hpbar_line {$hpbar[top] + $index - 1};
         #draw {<eeb>} {tile} $hpbar_line 1 $hpbar_line -1 ${prompt};
     };
@@ -359,6 +699,7 @@
 
 #alias _caption_data_corpses {
     #var caption_toggle[corpses][string] $corpse_string;
+    #var caption_toggle[corpses_plain][string] {$corpse_string_plain};
     draw_caption;
 };
 
@@ -382,19 +723,7 @@
 #var theme[caption] <cde>;
 
 #alias .bot_xp_string {
-    #format {bot[report-time]} {%T} {};
-    #math bot[delta-time] {$bot[report-time] - $bot[start-time]};
-    #if {$bot[delta-time] > 3600} {
-        #math bot[delta-time] {$bot[delta-time] / 3600 * 1.00};
-        #math bot[delta-rate] {$bot[stats][xp] / $bot[delta-time]};
-        #var xp_rate_str @thousandsFormatNumber{$bot[delta-rate]};
-        #var xp_time_str $bot[delta-time] Hrs;
-    } {
-        #math bot[delta-time] {$bot[delta-time] / 60 * 1.00};
-        #math bot[delta-rate] {$bot[stats][xp] * 60 / $bot[delta-time]};
-        #var xp_rate_str @thousandsFormatNumber{$bot[delta-rate]};
-        #var xp_time_str $bot[delta-time] mins;
-    };
+    .xp_rate {$bot[stats][xp]} {$bot[start-time]};
     #var bot[stats][xp_rate_str] $xp_rate_str;
     #var bot[stats][xp_time_str] $xp_time_str;
 };
@@ -424,6 +753,16 @@
 
 #NOP -- CAPTION (Corpses, Eternal, Strategies, Bot Status, general data) --;
 #alias draw_caption {
+    #NOP -- Data callbacks also call this directly, so draw_all alone cannot guard it.;
+    #if {$draw[side][hidden] || "$draw[caption][active]" != "on"} {
+        #return;
+    };
+    #NOP -- A short screen, or one just resized, can leave no room for the box. Skip it instead of a draw error;
+    #screen get rows tmpCapRows;
+    #math tmpCapLast {$tmpCapRows + $caption[bottom] + 1};
+    #if {$caption[top] + 3 > $tmpCapLast} {
+        #return;
+    };
     #list caption_data clear;
     #unvar caption_order;
 
@@ -474,14 +813,37 @@
     
     #if {"$caption[tab]" == "general"} {
         #var tmpFirst 1;
+        #var tmpLastGroup {};
         #foreach $caption_order[] key {
+            #NOP -- A running bot shows its own xp, so the xp tracker steps aside;
+            #if {"$key" == "xp" && "$bot[active]" == "1"} {#continue};
+            #NOP -- Playercheck, loop and the path and kills only mean something while a bot runs;
+            #if {"$key" == "playercheck" || "$key" == "loop" || "$key" == "bot_stats"} {
+                #if {"$bot[active]" != "1"} {#continue};
+            };
+            #NOP -- No corpses anywhere leaves the plain corpse line empty, so there is nothing to show;
+            #if {"$key" == "corpses_plain" && "$caption_toggle[corpses_plain][string]" == ""} {#continue};
+            #NOP -- Not an eternal, or no eternal status yet, so there is no eternal line to show;
+            #if {"$key" == "eternal"} {
+                #if {"$eternal" != "1"} {#continue};
+                #if {&eternal_string} {
+                    #NOP -- has a status line, show it;
+                } {
+                    #continue;
+                };
+            };
             #if $caption_toggle[$key][active] {
-                #if $tmpFirst {
+                #NOP -- An item with nothing to say (a map without notes) takes no rows. The box has few, and what doesn't fit at;
+                #NOP -- the bottom is not drawn.;
+                #if {"$caption_toggle[$key][string]" == "{\s*}"} {#continue};
+                #NOP -- An item in the same group as the one above goes on the next line, others get a blank line first;
+                #if {$tmpFirst || ("$caption_toggle[$key][group]" != "" && "$caption_toggle[$key][group]" == "$tmpLastGroup")} {
                     #list caption_data add {$caption_toggle[$key][string]};
                     #var tmpFirst 0;
                 } {
                     #list caption_data add {\n $caption_toggle[$key][string]};
                 };
+                #var tmpLastGroup {$caption_toggle[$key][group]};
             };
         };
     };
@@ -550,7 +912,11 @@
         #draw calign grid table $caption[top] $caption[left]+1 $caption[bottom] -1 $caption_data[];
     } {
 		#draw $theme[caption] calign jeweled filled line $caption[top]+1 $caption[left]+1 $caption[top]+1 -1 {$caption_title_string};
-        #draw calign talign blanked box $caption[top]+2 $caption[left]+1 $caption[bottom] -1 $caption_data[];
+        #NOP -- A tile and not a box, since a box keeps its first and last row for a border, and with a bot running and a bot;
+        #NOP -- cycle loaded every row is needed. The tile clears old text by itself. Wiping it first makes the caption blink.;
+        #NOP -- The row under the header stays empty.;
+        #draw tile $caption[top]+2 $caption[left]+1 $caption[top]+2 -1 {};
+        #draw calign talign tile $caption[top]+3 $caption[left]+1 $caption[bottom] -1 $caption_data[];
     };
 };
 
@@ -591,24 +957,25 @@
         #math bot_current_room {$bot_current_room - 1};
         #math bot_progress {100 * $bot_current_room / $bot_total_rooms};
 
-        #format {bot[report-time]} {%T} {};
-        #math bot[delta-time] {$bot[report-time] - $bot[start-time]};
-        #if {$bot[delta-time] > 3600} {
-            #math bot[delta-time] {$bot[delta-time] / 3600 * 1.00};
-            #math bot[delta-rate] {$bot[stats][xp] / $bot[delta-time]};
-            #var xp_rate_str @thousandsFormatNumber{$bot[delta-rate]};
-            #var xp_time_str $bot[delta-time] Hrs;
-        } {
-            #math bot[delta-time] {$bot[delta-time] / 60 * 1.00};
-            #math bot[delta-rate] {$bot[stats][xp] * 60 / $bot[delta-time]};
-            #var xp_rate_str @thousandsFormatNumber{$bot[delta-rate]};
-            #var xp_time_str $bot[delta-time] mins;
-        };
+        .xp_rate {$bot[stats][xp]} {$bot[start-time]};
         #var temp_xp @thousandsFormatNumber{$bot[stats][xp]};
 
-        #if {"$caption[tab]" == "bot"} {
+        #if {"$caption[tab]" == "bot" && "$caption[style]" == "labeled"} {
             #if $bot[paused] {
-                #var bot_string {<088>Bot Status:<DAA><aaa> 🖐 PAUSED 🖐 <088>};
+                #var bot_string {<088>Bot Status:<DAA><aaa> ⏸  PAUSED <088>};
+            } {
+                #var bot_string {Bot Status:<ACA><fff> ▶ RUNNING <088>};
+            };
+
+            #if $bot[playercheck] {
+                #cat bot_string {\n<cde>Playercheck:<dfc> ✔    ACTIVE <088>};
+            } {
+                #cat bot_string {\n<cde>Playercheck:<eab> ⚠    OFF <088>};
+            };
+        };
+        #if {"$caption[tab]" == "bot" && "$caption[style]" != "labeled"} {
+            #if $bot[paused] {
+                #var bot_string {<088>Bot Status:<DAA><aaa> ⏸ PAUSED ⏸ <088>};
             } {
                 #var bot_string {<cde>Bot Status: <dfc> ✔ ACTIVE <088>};
             };
@@ -622,7 +989,7 @@
         };
         #if {"$caption[tab]" == "general"} {
             #if $bot[paused] {
-                #var bot_string {<088>Bot Status:<DAA><aaa> 🖐 <088>};
+                #var bot_string {<088>Bot Status:<DAA><aaa> ⏸ <088>};
             } {
                 #var bot_string {Bot Status:<ACA><fff> ▶ <088>};
             };
@@ -638,7 +1005,7 @@
         };
         #if {"$caption[tab]" == "map"} {
             #if $bot[paused] {
-                #var bot_string {<088>Bot Status:<DAA><aaa> 🖐 <088>};
+                #var bot_string {<088>Bot Status:<DAA><aaa> ⏸ <088>};
             } {
                 #var bot_string {Bot Status:<ACA><fff> ▶ <088>};
             };
@@ -653,8 +1020,28 @@
             #cat bot_string {\n Kills: $bot[stats][mobs] XP: $temp_xp ($xp_rate_str/hr)};
         };
 
+        #NOP -- The separate General tab lines (caption+ bot_status, playercheck, loop, bot_stats);
+        #if $bot[paused] {
+            #var caption_toggle[bot_status][string] {<088>Bot Status:<DAA><aaa> ⏸  PAUSED <088>};
+        } {
+            #var caption_toggle[bot_status][string] {Bot Status:<ACA><fff> ▶ RUNNING <088>};
+        };
+        #if $bot[playercheck] {
+            #var caption_toggle[playercheck][string] {<088>Playercheck:<dfc> ✔    ACTIVE <088>};
+        } {
+            #var caption_toggle[playercheck][string] {<088>Playercheck:<eab> ⚠    OFF <088>};
+        };
+        #if $bot[loop] {
+            #var caption_toggle[loop][string] {<088>Loop:<dfc> ✔    ON <088>};
+        } {
+            #var caption_toggle[loop][string] {<088>Loop:<eab> ✖    OFF <088>};
+        };
+        #var caption_toggle[bot_stats][string] {Path: $bot_current_room/$bot_total_rooms ($bot_progress% in $xp_time_str)\n Kills: $bot[stats][mobs] XP: $temp_xp ($xp_rate_str/hr)};
+
     } {
         #var bot_string {<ccc>Bot: <fff>OFF<088>};
+        #var caption_toggle[bot_status][string] {<088>Bot Status:<eab> ✖    OFF <088>};
+        .xp_caption;
     };
 
     #var caption_toggle[bot][string] $bot_string;
@@ -664,19 +1051,43 @@
 #alias _caption_data_bot_cycle {
     #var bot_cycle_string {<cde>Bot Cycler:<088>};
 
+    #NOP -- The next bots are named, from the one the cycle is on, as long as they fit in about two lines. bcy;
+    #NOP -- counts the rest. A line that wraps past the bottom of the caption box is not drawn at all, so it has to stay short.;
+    #NOP -- Only the start of a description is used, up to its first bracket or colon, and the backslash some brackets have.;
     #if {&{botcycle[]} > 0} {
-        #loop 1 &botcycle[] index {
+        #var bcy_from 1;
+        #if {&{cycle}} {
+            #if {"$cycle" != "" && $cycle >= 1 && $cycle <= &botcycle[]} {
+                #var bcy_from $cycle;
+            };
+        };
+        #var bcy_shown 0;
+        #var bcy_len 12;
+        #loop $bcy_from &botcycle[] index {
             #list botlist_alias find {$botcycle[$index]} {tmpIndex};
             #format bot_cycle_name {%n} {${botlist_desc[$tmpIndex]}};
-            #format strat_name {%n} {$index[name]};
-            #if {"$index" == "1"} {
+            #replace bot_cycle_name {{ *[\\(:].*$}} {};
+            #format bot_cycle_name {%.24s} {$bot_cycle_name};
+            #format bcy_name_len {%L} {$bot_cycle_name};
+            #math bcy_len {$bcy_len + $bcy_name_len + 4};
+            #if {$bcy_shown > 0 && $bcy_len > 84} {
+                #break;
+            };
+            #if {$bcy_shown == 0} {
                 #cat bot_cycle_string { <afa>$bot_cycle_name<088>};
             } {
                 #cat bot_cycle_string { -> <afa>$bot_cycle_name<088>};
             };
+            #math bcy_shown {$bcy_shown + 1};
         };
     } {
         #var bot_cycle_string {<cde>Bot Cycler: <fac>N/A<088>};
+    };
+
+    #NOP -- A running bot can show a line of its own above the cycle: set bot[cycle_caption] to it.;
+    #NOP -- The Lucanus bot shows the boss it is on there. The cycle line stays under it.;
+    #if {&{bot[cycle_caption]} && "$bot[cycle_caption]" != ""} {
+        #var bot_cycle_string {$bot[cycle_caption]<088>\n$bot_cycle_string};
     };
 
     #var caption_toggle[bot_cycle][string] $bot_cycle_string;
@@ -690,30 +1101,213 @@
 
 #NOP -- MAP --;
 #alias init_map {
-    #if {"$draw[map][active]" == "on"} {
+    #NOP -- vtmap paints automatically: hiding the border alone leaves map output;
+    #NOP -- over game text. Disable it while the side column is hidden and restore it;
+    #NOP -- only when the map preference is on. Keep mapFull's child session separate.;
+    #if {"$draw[map][active]" == "on" && !$draw[side][hidden]} {
         #draw {tile} $map[top]-1 -$map[width] $map[bottom]+1 -1 {};
-        #map offset $map[top] -$map[width]+2 $map[bottom]-1 -2;
+        #math map_off_bottom {$map[bottom] - 2 - $draw_room[extra]};
+        #map offset $map[top] -$map[width]+2 $map_off_bottom -2;
         #map flag vtmap on;
         #if {"$draw[room][active]" == "on"} {
             #draw <ccc> tubed box $map[top]-1 -$map[width] $map[bottom]+1 -1;
         } {
             #draw <ccc> tubed box $map[top]-1 -$map[width] $map[bottom] -1;
         };
+        .map_vnum_draw;
     } {
         #map flag vtmap off;
     };
 };
 
+#alias {.map_vnum_draw} {
+    #if {"$toggles[map_vnum]" == "1" && "$draw[map][active]" == "on" && !$draw[side][hidden] && "$map[bottom]" != "0"} {
+        #if {"$draw[room][active]" == "on"} {#math map_vnum_row {$map[bottom] + 1}} {#var map_vnum_row $map[bottom]};
+        #draw <ccc> tubed box $map[top]-1 -$map[width] $map_vnum_row -1;
+        #map get roomvnum map_vnum;
+        #format map_vnum_str { %s } {$map_vnum};
+        #format map_vnum_len {%L} {$map_vnum_str};
+        #math map_vnum_left {-2 - $map_vnum_len};
+        #draw <ccc> tile $map_vnum_row $map_vnum_left $map_vnum_row -3 {$map_vnum_str};
+    };
+};
+
 #NOP -- ROOM --;
 #alias draw_room {
-    #NOP Notes from mapper;
-    #map get roomname roomMapNameStr;
-    #map get roomnote roomMapNoteStr;
+    #NOP -- Direct room updates must obey the same side column guard as draw_all.;
+    #if {$draw[side][hidden]} {
+        #return;
+    };
+    #NOP -- The room strip sits inside the map box, so it goes when the map does;
+    #if {"$draw[map][active]" == "off"}
+    {
+        #return;
+    };
+    #NOP -- Each line is cut to fit the box, a longer one would wrap and push the others out of the strip.;
+    #screen get cols draw_room_cols;
+    #math draw_room_fit {$draw_room_cols - 2 - $draw_room[left] - 8};
+    #var draw_room_text {};
+    #NOP -- The area's room count comes from the map. It is counted only when the area changes, the list is never expanded as text.;
+    #if {"$toggles[map_area]" != "0"} {
+        #map get roomarea draw_room_area;
+        #if {"$draw_room_area" != "$draw_room_area_was"} {
+            #var draw_room_area_was {$draw_room_area};
+            #var draw_room_count 0;
+            #if {"$draw_room_area" != ""} {
+                #map list {roomarea} {$draw_room_area} {variable} {draw_room_list};
+                #var draw_room_count &draw_room_list[];
+                #unvar draw_room_list;
+            };
+        };
+        #if {"$draw_room_area" == ""} {
+            #var draw_room_val {-};
+        } {
+            #var draw_room_val {$draw_room_area ($draw_room_count rooms)};
+        };
+        .draw_room_add {Area :};
+    };
+    #if {"$toggles[map_room]" != "0"} {
+        #map get roomname roomMapNameStr;
+        #var draw_room_val {$roomMapNameStr};
+        .draw_room_add {Room :};
+    };
+    #if {"$toggles[map_notes]" != "0"} {
+        #map get roomvnum draw_room_vnum;
+        #var roomMapNoteStr {@roomNoteShown{$draw_room_vnum}};
+        #var draw_room_val {$roomMapNoteStr};
+        .draw_room_add {Notes:};
+    };
+    #if {"$toggles[map_cmds]" != "0"} {
+        .map_cmds_line;
+        #var draw_room_val {$roomMapCmdStr};
+        .draw_room_add {Cmds :};
+    };
 
     #if $draw[initiated] {
         #nop -- Clear any old drawings;
         #draw {<dda>} {tile} $draw_room[top] $draw_room[left] $draw_room[bottom] -2 {};
-        #draw {<dda>} {tile} $draw_room[top] $draw_room[left] $draw_room[bottom] -2 { Room : ${roomMapNameStr} \n Notes: ${roomMapNoteStr}};
+        #draw {<dda>} {tile} $draw_room[top] $draw_room[left] $draw_room[bottom] -2 {$draw_room_text};
+    };
+};
+
+#NOP -- .draw_room_add <label>: adds draw_room_val to the room strip after the label, cut to fit the box.;
+#alias {.draw_room_add} {
+    #format draw_room_len {%L} {$draw_room_val};
+    #if {$draw_room_fit > 4 && $draw_room_len > $draw_room_fit} {
+        #math draw_room_cut {$draw_room_fit - 2};
+        #format draw_room_val {%.${draw_room_cut}s..} {$draw_room_val};
+    };
+    #if {"$draw_room_text" == ""} {
+        #var draw_room_text { %1 $draw_room_val};
+    } {
+        #var draw_room_text {$draw_room_text \n %1 $draw_room_val};
+    };
+};
+
+#NOP -- .map_cmds_line: the Cmds line, every way out of the map's room and what to type for it.;
+#NOP -- Words that lead into or out of an area come first (portal, enter), then other words and directions that need a command (e: push button, e), then the plain directions (n,u).;
+#NOP -- An exit the map runs its own code for (a ride) shows by name, since typing the name runs it.;
+#NOP -- A direction the room line leaves out stands by itself, and the way into a death trap has (death trap) behind it.;
+#alias {.map_cmds_line} {
+    #var roomMapCmdStr {};
+    #map get roomname draw_cmd_name;
+    #map get roomvnum draw_cmd_room;
+    #map get roomarea draw_cmd_area;
+    #map get roomexit draw_cmd_ex;
+    #var draw_cmd_seen {,};
+    #regex {$draw_cmd_name} {{\(([^()]*)\)\s*$}} {
+        #var draw_cmd_seen {,&2,};
+    };
+    #replace draw_cmd_seen { } {};
+    #var draw_cmd_first {};
+    #var draw_cmd_dirs {};
+    #NOP -- draw_cmd_words: the rooms a word exit leads to. A direction to the same room is only there to draw the map, so it stays off.;
+    #var draw_cmd_words {};
+    #foreach {*draw_cmd_ex[]} {draw_cmd_x} {
+        #if {"$draw_cmd_x" != "{n|s|e|w|ne|nw|se|sw|u|d}"} {
+            #var {draw_cmd_words[$draw_cmd_ex[$draw_cmd_x]]} 1;
+        };
+    };
+    #foreach {*draw_cmd_ex[]} {draw_cmd_x} {
+        #NOP -- During a speedwalk the map can move on between reading the exits and this lookup, so a miss is skipped quietly.;
+        #var draw_cmd_e {};
+        #line quiet {#map exit {$draw_cmd_x} save {draw_cmd_e}};
+        #if {"$draw_cmd_e" == ""} {
+            #continue;
+        };
+        #var draw_cmd_c {$draw_cmd_e[command]};
+        #var draw_cmd_show {$draw_cmd_x};
+        #var draw_cmd_gate 0;
+        #var draw_cmd_plain 0;
+        #if {"$draw_cmd_x" == "{n|s|e|w|ne|nw|se|sw|u|d}"} {
+            #var draw_cmd_code 0;
+            #regex {$draw_cmd_c} {{^[.#]|#}} {
+                #var draw_cmd_code 1;
+            };
+            #if {!$draw_cmd_code && "$draw_cmd_c" != "$draw_cmd_x"} {
+                #replace draw_cmd_c {;} {, };
+                #var draw_cmd_show {$draw_cmd_x: $draw_cmd_c};
+            };
+            #elseif {"$draw_cmd_seen" == "," || "$draw_cmd_seen" == "%*,$draw_cmd_x,%*"} {
+                #var draw_cmd_plain 1;
+            };
+            #if {&{draw_cmd_words[$draw_cmd_ex[$draw_cmd_x]]}} {
+                #var draw_cmd_show {};
+            };
+        };
+        #else {
+            #map get roomarea draw_cmd_to $draw_cmd_ex[$draw_cmd_x];
+            #if {"$draw_cmd_to" != "" && "$draw_cmd_area" != "" && "$draw_cmd_to" !== "$draw_cmd_area"} {
+                #var draw_cmd_gate 1;
+            };
+            #NOP -- A command other than the name has to be typed itself, unless the map runs it as code.;
+            #if {"$draw_cmd_c" != "$draw_cmd_x"} {
+                #var draw_cmd_code 0;
+                #regex {$draw_cmd_c} {{^[.#]|#}} {
+                    #var draw_cmd_code 1;
+                };
+                #if {!$draw_cmd_code} {
+                    #replace draw_cmd_c {;} {, };
+                    #var draw_cmd_show {$draw_cmd_x: $draw_cmd_c};
+                };
+            };
+            #NOP -- gangplank2 and the like are the map's own name for another way out of one command, next to gangplank. tv1 to tv4 have no plain tv, so they show.;
+            #regex {$draw_cmd_x} {{^([a-z]+)[0-9]$}} {
+                #var draw_cmd_base {&2};
+                #foreach {*draw_cmd_ex[]} {draw_cmd_o} {
+                    #if {"$draw_cmd_o" == "$draw_cmd_base" || "$draw_cmd_o" == "$draw_cmd_base %*"} {
+                        #var draw_cmd_show {};
+                    };
+                };
+            };
+        };
+        #if {&{deathtrap_exit[$draw_cmd_room]}} {
+            #if {"$deathtrap_exit[$draw_cmd_room]" === "$draw_cmd_x"} {
+                #var draw_cmd_show {$draw_cmd_x (death trap)};
+                #var draw_cmd_plain 0;
+            };
+        };
+        #if {"$draw_cmd_show" == ""} {
+            #continue;
+        };
+        #if {$draw_cmd_plain} {
+            #cat draw_cmd_dirs {,$draw_cmd_show};
+        };
+        #elseif {$draw_cmd_gate} {
+            #cat draw_cmd_first { | $draw_cmd_show};
+        };
+        #else {
+            #cat roomMapCmdStr { | $draw_cmd_show};
+        };
+    };
+    #replace draw_cmd_dirs {{^,}} {};
+    #if {"$draw_cmd_dirs" != ""} {
+        #var draw_cmd_dirs { | $draw_cmd_dirs};
+    };
+    #var roomMapCmdStr {$draw_cmd_first$roomMapCmdStr$draw_cmd_dirs};
+    #replace roomMapCmdStr {{^ \| }} {};
+    #if {"$roomMapCmdStr" == ""} {
+        #var roomMapCmdStr {-};
     };
 };
 
@@ -729,6 +1323,94 @@
     draw_all;
 };
 
+#NOP -- hidemap gives the map's space to the caption panel. Only the drawing goes, the map itself;
+#NOP -- keeps tracking you, so go, findhere and bots still work. The choice is saved per character;
+#alias {.map_visibility}
+{
+    #if {"$toggles[hidemap]" == "1"}
+    {
+        #var draw[map][active] off;
+    };
+    #else
+    {
+        #var draw[map][active] on;
+    };
+    init_screen;
+};
+
+#alias {hidemap}
+{
+    #var toggles[hidemap] 1;
+    .toggleChanged {hidemap};
+    #echo {<cfb>   -----  Map hidden. Type showmap to bring it back.  -----<088>};
+};
+
+#alias {showmap}
+{
+    #var toggles[hidemap] 0;
+    .toggleChanged {hidemap};
+    #echo {<cfb>   -----  Map is showing again.  -----<088>};
+};
+
+#NOP -- hidecaption works like hidemap for the caption panel. With both hidden the side column goes;
+#NOP -- and chat and game text get the full width;
+#alias {.caption_visibility}
+{
+    #if {"$toggles[hidecaption]" == "1"}
+    {
+        #var draw[caption][active] off;
+    };
+    #else
+    {
+        #var draw[caption][active] on;
+    };
+    init_screen;
+};
+
+#alias {hidecaption}
+{
+    #var toggles[hidecaption] 1;
+    .toggleChanged {hidecaption};
+    #echo {<cfb>   -----  Caption panel hidden. Type showcaption to bring it back.  -----<088>};
+};
+
+#alias {showcaption}
+{
+    #var toggles[hidecaption] 0;
+    .toggleChanged {hidecaption};
+    #echo {<cfb>   -----  Caption panel is showing again.  -----<088>};
+};
+
+#alias {hidechat}
+{
+    #var toggles[hidechat] 1;
+    .toggleChanged {hidechat};
+    #echo {<cfb>   -----  Chat window hidden, chat is still logged. Type showchat to bring it back.  -----<088>};
+};
+
+#alias {showchat}
+{
+    #var toggles[hidechat] 0;
+    .toggleChanged {hidechat};
+    #echo {<cfb>   -----  Chat window is showing again.  -----<088>};
+};
+
+#alias {hideticker}
+{
+    #var toggles[hideticker] 1;
+    .toggleChanged {hideticker};
+    #echo {<cfb>   -----  Idle/Deadman box hidden, its timers still run. Type showticker to bring it back.  -----<088>};
+};
+
+#alias {showticker}
+{
+    #var toggles[hideticker] 0;
+    .toggleChanged {hideticker};
+    #echo {<cfb>   -----  Idle/Deadman box is showing again.  -----<088>};
+};
+
+#NOP -- Rotation/SSH/tmux size changes reuse initialization after the existing delay.;
+#NOP -- Future layouts must guard direct draws and validate box bounds on short screens.;
 #EVENT {SCREEN RESIZE} {#delay 3 {init_screen};};
 
 

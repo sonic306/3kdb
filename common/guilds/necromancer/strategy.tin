@@ -40,7 +40,8 @@
 #NOP -- Actions to perform at any time in the fight;
 #alias {_strategy_guild} {
     #if {$mip[round] > 5 && $enemy[kill_rate_avg] >= 30 && $mip[round] < 40} {
-        #if {$iprime_round && $my[necromancer][invoke-prime] > 0} {
+        _ip_mob_check;
+        #if {$iprime_round && $ip_mob_ok && $my[necromancer][invoke-prime] > 0} {
             checkStrategy {iprime1} {
                 #if {$my[necromancer][repower][current] < 70} {
                     #math iprime_boosts {$cmbt[affects][BGH] + $cmbt[affects][DM] + $cmbt[affects][assassin]};
@@ -59,12 +60,32 @@
     };
     #NOP -- iprime/bloodarc are kept outside the < 15 round window so a mid-combat repower (which can re-enable them past round 15 in a long fight) still gets recast;
     #if {$mip[round] > 7 && $enemy[kill_rate_avg] >= 20} {
-        #if {$iprime_round && $my[necromancer][invoke-prime] > 0} {
+        _ip_mob_check;
+        #if {$iprime_round && $ip_mob_ok && $my[necromancer][invoke-prime] > 0} {
             checkStrategy {iprime} {#var iprime_round 0;ip1;#delay 10 {#var iprime_round 1}};
         };
-        #if {$my[necromancer][bloodarc] > 0 && !$mob[bloodarc] && $enemy[hp] >= 30 && $enemy[kill_rate_avg] >= 30} {
+        #if {$my[necromancer][bloodarc] > 0 && !$mob[bloodarc] && !$bloodarc_active && $enemy[hp] >= 30 && $enemy[kill_rate_avg] >= 30} {
             checkStrategy {bloodarc} {
-                #if $vaf[numbers] {bloodarc $enemy[name_numbers]} {bloodarc $enemy[target]};
+                #NOP -- mob[target] is the last mob listed in the room, which can be one that isn't fighting us yet.;
+                #NOP -- Aim at the current enemy so the arc doesn't pull it. A bot picks its own target and fights that;
+                #NOP -- The MUD won't take a full name like aegis assembler model 68-as, but does take the last word;
+                #if $vaf[numbers] {
+                    bloodarc $enemy[name_numbers];
+                } {
+                    #NOP -- Tags like (undead) or [wounded] come off first, or the last word is the tag and it sends bloodarc (undead);
+                    #NOP -- Only this copy is changed, enemy[target] keeps the full name for everything else;
+                    #local arc_name {$enemy[target]};
+                    #replace arc_name {\(%*\)} {};
+                    #replace arc_name {\[%*\]} {};
+                    #format arc_name {%p} {$arc_name};
+                    #if {"$arc_name" != "" && "$bot[active]" != "1"} {
+                        #local arc_words {$arc_name};
+                        #list arc_words {explode} { };
+                        bloodarc $arc_words[&arc_words[]];
+                    } {
+                        bloodarc $mob[target];
+                    };
+                };
             };
         };
     };
@@ -132,7 +153,7 @@
 
 #NOP -- Actions to perform the first rounds of combat;
 #alias {_strategy_guild_start} {
-    #if {$my[necromancer][maim]} {checkStrategy {maim} {#if {$my[necromancer][altered]} {maim} {qtrance alter hybrid/maim}};};
+    #if {$my[necromancer][maim]} {checkStrategy {maim} {#if {"$my[necromancer][altered]" == "1"} {maim} {qtrance alter hybrid/maim}};};
     checkStrategy {snare} {snare};
     checkStrategy {shackle} {shackle};
     checkStrategy {rabies} {rabies};

@@ -1,0 +1,700 @@
+#class {player_aliases} {kill};
+#class {player_aliases} {open};
+
+#NOP Prevents accidental quitting by overriding the mud's "quit" command. This in turn can be overriden;
+#NOP by typing "quit REALLY";
+#alias {quit} {
+    #if { "%1" == "REALLY"} {
+        #SEND quit;
+    } {
+        #SEND shakeno;
+        #SEND {emote pulls out a mirror and looks at himself.};
+        #SEND {say YOU are GOOD ENOUGH!};
+        #SEND {noob pete};
+    };
+};
+
+#nop reforge 12 daggers for pxp;
+#alias {refd} {
+    unkeep forge;drop forge;
+    #12 {reforge dagger with little from edged to penetrate;dispose dagger};
+    #delay 5 {get forge;keep forge};
+};
+
+#nop -- speedrun using roomvnums;
+#alias {wa} {
+    #map run %0;
+};
+
+#NOP -- heartening laugh;
+#alias {hl} {
+    heartening laugh;
+};
+
+#NOP -- defensive harmony;
+#alias {dh} {
+    defensive harmony;
+};
+
+#NOP -- configure 3kreport;
+#alias {set3kreport} {
+    3kreport-clear;
+    3kreport+ killer;
+    3kreport+ rounds;
+    3kreport+ class;
+    3kreport+ xp;
+    3kreport+ xp_ratio;
+    3kreport+ coins;
+};
+
+
+#alias {3kr} {
+    3kreport;
+};
+
+#NOP -- evaluate mobs to check vital imformation about their strengths and weakness's;
+#alias {eva} {
+    cast thought wave on %0;
+};
+
+#NOP -- set variable for how many bags to cycle thru;
+#alias {bagset} {
+    #if {"%0" != ""} {
+        #var bagcount %0;
+        #echo {<ffa>BAG COUNT SET TO %0<088>};
+    } {
+        #echo {<faa>NO USER INPUT!<088>};
+    };
+};
+
+#NOP -- cycle bags;
+#NOP -- Items that can't be dropped (the Section Z barrier shield and High Score Button) answer every;
+#NOP -- put all in bag with "You can not drop that.", once per item per bag. Hide that line for a few seconds;
+#NOP -- while bagging, it still shows any other time;
+#alias {.bag_gag} {
+    #class {bag_gag} {kill};
+    #class {bag_gag} {open};
+    #gag {^You can not drop that.$};
+    #class {bag_gag} {close};
+    #delay {bag_gag} {#class {bag_gag} {kill}} {4};
+};
+
+#alias {bag1} {
+    #NOP -- no bags (bagcount 0 or unset): #loop 0 1 would put all in bag 0 and bag 1, so do nothing;
+    #format tmpBagCount {%d} $bagcount;
+    #if {$tmpBagCount < 1} {
+        #return;
+    };
+    .bag_gag;
+    #var bagsFull 1;
+    #var bag1_active 1;
+    #loop $tmpBagCount 1 tmpBag {
+        put all in bag $tmpBag;
+    };
+    #NOP -- the "You put" line clears bagsFull and bag1_active in gypsyid.tin, one action per line;
+};
+
+#alias {bag2} {
+    #format tmpBagCount {%d} $bagcount;
+    #if {$tmpBagCount < 1} {
+        #return;
+    };
+    drop all;
+    #loop 1 $tmpBagCount tmpBag {
+        get all from bag $tmpBag;drop all;
+    };
+    #var bagsFull 0;
+    #var bag1_active 0;
+};
+
+#NOP -- forest of charms;
+#alias {charm} {
+    #switch {"%0"} {
+        #case {"help"} {
+            #echo {<fff>Charm Bracelet Steps<088>};
+            #echo {<fff>Arguments:<088>};
+            #echo {<ada>1 <adb>(search trees)<088>};
+            #echo {<ada>2 <adb>(2x search rocks)<088>};
+            #echo {<ada>3 <adb>(search tree)<088>};
+            #echo {<ada>4 <adb>(search rock)<088>};
+            #echo {<ada>5 <adb>(kill guardian)<088>};
+            #echo {<ada>6 <adb>(search trees and get charm)<088>};
+            #echo {<ada>7 <adb>(kill squirrel)<088>};
+            #echo {<ada>8 <adb>(snatch moon)<088>};
+            #echo {<ada>key <adb>(search river)<088>};
+        };
+        #case {"1"} {search trees};
+        #case {"2"} {#2 search rocks};
+        #case {"3"} {search tree};
+        #case {"4"} {search rock};
+        #case {"5"} {kill guardian};
+        #case {"6"} {search trees;get charm};
+        #case {"7"} {kill squirrel};
+        #case {"8"} {snatch moon};
+        #case {"key"} {search river};
+        #case {""} {
+            #echo {<faa>No Argument Provided!!<088>};
+        };
+        #default {
+            #echo {<fff>Unknown Argument '%0'. Please use 'charm help' for available options.<088>};
+        };
+    };
+};
+
+#NOP -- clear defense;
+#alias {clear_defense} {
+    clear_prots;
+};
+
+#NOP -- setup defense;
+#alias {setup_defense} {
+    #NOP spells;
+    prots_hs;
+    prots_pfe;
+    prots_pfg;
+    prots_pfn;
+    prots_mb;
+    prots_pfc;
+    prots_pfh;
+    prots_blink;
+    #NOP prots_hr;
+    #NOP songs;
+    prots_muse;
+    prots_grace;
+    #NOP powers;
+    es;
+    #NOP -- maint on: same 11 (maint default), adds the safety watch and comes back after a linkdeath;
+    maint;
+};
+
+#NOP -- cycle through coffin/freezer/cooler for a corpse;
+#alias {.corpse} {
+	#if {$corpses[coffin] > 0} {
+		#send !unwrap 1;
+	}; #elseif {$corpses[freezer] > 0} {
+		#send !deslab;
+	}; #elseif {$corpses[cooler] > 0} {
+		#send !uncooler corpse;
+	}; #else {
+		#echo {<ccf>----<088> <fff>OUT OF CORPSES<088><faa>!!!!<088> <ccf>----<088>};
+	};
+    cease;
+    perform dirge;
+};
+
+#NOP -- heal stim with corpse;
+#alias {b} {
+    cease;
+    perform dirge;
+};
+
+#nop -- reflexes;
+#alias {setup_reflex} {
+    reflex clear;
+    reflex add hp <60% cast healing hands;
+    reflex add sp >200 cast blade dance;
+    reflex add gp1 >50% martial assault;
+    reflex add gp1 <200 drop pants;
+    reflex combat on;
+    reflex start;
+};
+
+#NOP -- out of corpses: say so once, then stay quiet until there is a corpse again;
+#var tmp_pants_warned 0;
+#action {You have no pants.} {
+    #if {!$idle_flag} {
+        #math tmp_pants_corpses {$corpses[coffin] + $corpses[freezer] + $corpses[cooler]};
+        #if {$tmp_pants_corpses > 0} {
+            #var tmp_pants_warned 0;
+            .corpse;
+        };
+        #elseif {$tmp_pants_warned == 0} {
+            #var tmp_pants_warned 1;
+            #echo {<ccf>----<088> <fff>OUT OF CORPSES<088><faa>!!!!<088> <ccf>----<088>};
+        };
+    };
+} {1};
+
+#NOP -- turn gags on;
+#alias {gagson} {
+    gag+ hpbar;
+};
+
+#NOP -- turn gags off;
+#alias {gagsoff} {
+    gag-clear;
+};
+
+#NOP -- manually defend a player;
+#alias {def} {
+    defend %0;
+};
+
+#NOP -- numpad off & on;
+#alias {numoff} {
+    #class numpad kill;
+};
+
+#alias {numon} {
+    #read chars/$user/numpad.tin;
+};
+
+#NOP -- aliases to setup strategies;
+#alias {mystrategy} {
+    strategy-clear;
+    #NOP strategy rolm;
+    strategy cloud;
+    strategy vortex;
+    strategy enrage;
+    strategy critic;
+    strategy rolm;
+};
+
+#alias {stclear} {
+    strategy-clear;
+};
+
+#NOP -- corpsetrig cooler step after wrap and slab: those are sent first, so the corpse is only still on the ground;
+#NOP -- once the coffin and freezer are full. The coffin max is learned from "The coffin is full!" (modules/corpsemanager).;
+#NOP -- Only runs if you own a cooler, so it never picks up a corpse it can't store. Without a freezer it only;
+#NOP -- waits for the coffin;
+#alias {.corpse_cooler} {
+    #if {"$inventory[cooler]" != "1"} {
+        #return;
+    };
+    #if {"$inventory[freezer]" == "1" && $corpses[freezer] < 50} {
+        #return;
+    };
+    #if {$corpses[coffin] >= $corpses[coffin_max] && $corpses[cooler] < 50} {
+        get corpse;
+        get all from corpse;
+        cooler corpse;
+    };
+};
+
+#NOP -- alias to setup corpsetrigs;
+#alias {mycorpsetrig} {
+    corpsetrig-clear;
+    corpsetrig+ songcease;
+    corpsetrig+ wrap;
+    corpsetrig+ slab;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ dirge2;
+    corpsetrig+ divvy;
+    corpsetrig+ getAll;
+    corpsetrig+ crafting;
+    corpsetrig-on;
+};
+
+#alias {mycorpsetrig-sz} {
+    corpsetrig-clear;
+    corpsetrig+ songcease;
+    corpsetrig+ wrap;
+    corpsetrig+ slab;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ dirge2;
+    corpsetrig+ divvy;
+    corpsetrig+ getAll;
+    corpsetrig+ crafting;
+    corpsetrig+ .szcaps;
+    corpsetrig+ .szcaps;
+    corpsetrig+ .szcapg;
+    corpsetrig+ .szcapg;
+    corpsetrig-on;
+};
+
+#alias {mycorpsetrig-donates} {
+    corpsetrig-clear;
+    corpsetrig+ songcease;
+    corpsetrig+ wrap;
+    corpsetrig+ slab;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ dirge2;
+    corpsetrig+ divvy;
+    corpsetrig+ getAll;
+    corpsetrig+ crafting;
+    corpsetrig+ disc;
+    corpsetrig+ bag1;
+    corpsetrig+ bag1;
+    .bag1_nobags;
+    corpsetrig-on;
+};
+
+#alias {mycorpsetrig-party} {
+    corpsetrig-clear;
+    corpsetrig-off;
+};
+
+#nop -- corpsetrig for sewers;
+#alias {mycorpsetrig-sewers} {
+    corpsetrig-clear;
+    corpsetrig+ songcease;
+    corpsetrig+ wrap;
+    corpsetrig+ slab;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ .corpse_cooler;
+    corpsetrig+ dirge2;
+    corpsetrig+ divvy;
+    corpsetrig+ glance;
+    corpsetrig+ delay;
+    corpsetrig+ lootGrab;
+    corpsetrig+ crafting;
+    corpsetrig+ disc;
+    corpsetrig+ bag1;
+    corpsetrig+ bag1;
+    .bag1_nobags;
+    corpsetrig-on;
+};
+
+#alias {corpseoff} {
+    corpsetrig-off;
+};
+
+#alias {corpseon} {
+    corpsetrig-on;
+};
+
+#alias {corpseclear} {
+    corpsetrig-clear;
+};
+
+#NOP -- einsteins brain (+3 int);
+#alias {ein_brain} {
+    n;w;n;n;e;n;
+    enter;
+    e;e;e;s;s;e;e;n;n;n;
+    trail;ne;climb gate;
+    w;search tree;
+    e;e;n;n;enter;
+    unlock paperholder;
+    turn paperholder;
+    climb bench;stagedive;
+    climb down;out;
+    s;s;w;unlock door;open door;n;
+};
+
+#NOP -- reset my brief settings after using inductor and crack stepper;
+#alias {mybrief} {
+    #send !brief off yes;
+};
+
+#NOP -- vigilant boosts;
+#alias {vigiboost} {
+    #switch {"%0"} {
+        #case {"str"} {buy 1;buy 2;buy 3;buy 4;buy 5;buy 6;buy 7;#7 {imprint strength;quaff flask}};
+        #case {"con"} {buy 1;buy 2;buy 3;buy 4;buy 5;buy 6;buy 7;#7 {imprint constitution;quaff flask}};
+        #case {"int"} {buy 1;buy 2;buy 3;buy 4;buy 5;buy 6;buy 7;#7 {imprint intelligence;quaff flask}};
+        #case {"wis"} {buy 1;buy 2;buy 3;buy 4;buy 5;buy 6;buy 7;#7 {imprint wisdom;quaff flask}};
+        #case {"dex"} {buy 1;buy 2;buy 3;buy 4;buy 5;buy 6;buy 7;#7 {imprint dexterity;quaff flask}};
+        #case {"cha"} {buy 1;buy 2;buy 3;buy 4;buy 5;buy 6;buy 7;#7 {imprint charisma;quaff flask}};
+        #default {#echo {<fff>buy vigilante boost flasks. Usage: <ccd>vigiboost <str/con/int/wis/dex/cha><088>}};
+    };
+};
+
+#NOP -- examining & searching;
+#alias {x} {
+    exa %0;
+};
+
+#NOP -- gathers all the pedes;
+#alias {pede_run} {w;w;w;w;w;sw;s;n;ne;e;e;e;se;s;s;nw;nw;e;w;se;se;n;n;nw;e;e;n;n;n;n;n;ne;sw;s;s;s;sw;w;w;ne;ne;s;n;sw;sw;e;e;ne;s;s;e;e;e;e;e;w;w;w;nw;n;n;se;se;w;e;nw;nw;s;s;se;w;w;s;s;s;s;s;n;n;n;ne;e;e;sw;sw;n;s;ne;ne;w;w;sw;n;n};
+
+#NOP -- gathers all the hunting kayos mobs;
+#alias {kayos_run} {#4 {#7 {kill mob;e};n;#7 {kill mob;w};n}};
+
+#NOP -- rolm room;
+#alias {pryout} {prys_exit};
+
+#alias {arena_kill_all} {
+    kill grundar;
+    kill sholan;
+    kill crae;
+    kill aranow;
+    kill heorki;
+    kill noeque;
+    kill yoeln;
+    kill ghoti;
+    kill delundar;
+    kill beloch;
+};
+
+#alias {arena_kill_all2} {
+    kill grundar;
+    kill sholan;
+    kill crae;
+    kill aranow;
+    kill heorki;
+    kill noeque;
+    kill yoeln;
+    kill ghoti;
+    kill delundar;
+};
+
+#NOP -- amy: steps to get to freeway bear;
+#alias {amy1} {s;e;ne;n;n;n};
+#alias {amy2} {u;e;n;nw;ne;n;d;d;s};
+#alias {amy3} {n;u;n;u;s;s;sw;se;s;w;d;s;s;s;sw;w;n};
+
+#alias {amy4} {
+    examine walls;
+    examine grate;
+    smash grate;
+    squeeze through grate;
+    examine walls;
+    examine crack;
+    pry crack;
+    crack;
+};
+
+#alias {amy5} {crack;u;n;u;n;u;s;s;sw;se;s;w;d;s;s;s;sw;w;n};
+
+#NOP -- debug stuff;
+#alias {.startlog} {
+    #switch {"%0"} {
+        #case {"on"} {#event {SENT OUTPUT} {#var _sent_output_dbg %0;#echo {<cfa>out ($_sent_output_dbg)<088>}};#var debug[bot] 1;#debug {actions} {log};#config {log_mode} {plain};#log append botlog};
+        #case {"off"} {#UNEVENT {SENT OUTPUT};#unvar debug[bot];#log off};
+        #case {"del"} {#log remove botlog};
+        #case {""} {#echo {<fff>No user input<088>}};
+    };
+};
+
+#alias {writelog} {
+    #system {echo ROUND COUNT: $total_rounds >> chars/pete/peteslog.log};
+};
+
+#NOP -- pete's 3kdb aliases;
+
+#NOP -- One alias per line: the name, then its description word wrapped at 70 characters. Lines after the;
+#NOP -- first start with spaces so they line up under the description, not at the left edge of the screen;
+#alias {format_petesaliases} {
+    #format {petealias_name} {%-25s} {<cff>%1<088>};
+    #format {petealias_pad} {%-25s} {};
+    #var petealias_text {%2};
+    #replace {petealias_text} { } {;};
+    #list petealias_words create {$petealias_text};
+    #var petealias_line {};
+    #var petealias_first 1;
+    #foreach {$petealias_words[%*]} {petealias_word} {
+        #format petealias_len {%L} {$petealias_line $petealias_word};
+        #if {"$petealias_line" != "" && $petealias_len > 70} {
+            #if {$petealias_first} {
+                #showme {$petealias_name <deb>$petealias_line<088>};
+                #var petealias_first 0;
+            } {
+                #showme {$petealias_pad <deb>$petealias_line<088>};
+            };
+            #var petealias_line {$petealias_word};
+        };
+        #elseif {"$petealias_line" == ""} {
+            #var petealias_line {$petealias_word};
+        };
+        #else {
+            #var petealias_line {$petealias_line $petealias_word};
+        };
+    };
+    #if {$petealias_first} {
+        #showme {$petealias_name <deb>$petealias_line<088>};
+    } {
+        #showme {$petealias_pad <deb>$petealias_line<088>};
+    };
+};
+
+#NOP -- filter types, listed in the help and matched by the first letters (corp finds corpses);
+#list pete3kdb_types create {corpses;boosts;combat;guild;areas;misc};
+
+#NOP -- pete3kdb <filter>: a filter, or the start of one, lists that type. Anything else lists aliases starting with it;
+#alias {pete3kdb} {
+    #var bdb_total 0;
+    #format bdb_arg {%l} {%1};
+    #var bdb_mode {name};
+    #if {"$bdb_arg" != ""} {
+        #foreach {$pete3kdb_types[%*]} {bdb_type} {
+            #regex {$bdb_type} {^$bdb_arg} {#var bdb_mode {type}};
+        };
+    };
+    #echo {<ccf>  -------           <ffa>3kdb           <ccf>-------<088>  };
+    #echo {<ccf>  -------    <ffa>PETE'S ALIASES <fff>(&pete3kdb[])  <ccf>-------    <088>  };
+    #echo {<ccf>  ----------------------------------------   <088>  };
+    #echo {<ccf>     Name                 Usage              <088>  };
+    #list pete3kdb index name;
+    #list pete3kdb sort;
+    #foreach $pete3kdb[%*] index {
+        #var bdb_hit 0;
+        #if {"$bdb_arg" == ""} {
+            #var bdb_hit 1;
+        };
+        #elseif {"$bdb_mode" == "type"} {
+            #regex {$index[type]} {^$bdb_arg} {#var bdb_hit 1};
+        };
+        #else {
+            #regex {$index[name]} {^$bdb_arg} {#var bdb_hit 1};
+        };
+        #if {$bdb_hit} {
+            #math bdb_total {$bdb_total + 1};
+            format_petesaliases {     $index[name]} {$index[desc]};
+        };
+    };
+    #if {$bdb_total} {
+        #echo {\n<ccf>  Total of $bdb_total aliases returned.<088>};
+    } {
+        #echo {<ccf>  No matches found for <eed>%1<ccf>.<088>};
+    };
+    #echo {<ccf>  ----------------------------------------   <088>  };
+    #echo {<cfc>  Sort using filters: <eaf>pete3kdb <filter><088>};
+    #echo {    <fff>Filters:  <eaf>corpses boosts combat guild<088>};
+    #echo {              <eaf>areas misc<088>};
+    #echo {<cfc>  Part of a filter works too: <eaf>pete3kdb corp<088>};
+    #echo {<cfc>  Not a filter? Lists aliases starting with it: <eaf>pete3kdb my<088>};
+    #echo {<ccf>  ----------------------------------------   <088>  };
+};
+
+#list pete3kdb clear;
+
+#NOP -- corpses;
+#list pete3kdb add {{{name} {mycorpsetrig} {type} {corpses} {desc} {Default Corpetrig}}};
+#list pete3kdb add {{{name} {mycorpsetrig-sz} {type} {corpses} {desc} {Corpsetrig for section Z cap eating}}};
+#list pete3kdb add {{{name} {mycorpsetrig-donates} {type} {corpses} {desc} {Corpsetrig for donates}}};
+#list pete3kdb add {{{name} {mycorpsetrig-party} {type} {corpses} {desc} {Corpsetrig for partying}}};
+#list pete3kdb add {{{name} {mycorpsetrig-sewers} {type} {corpses} {desc} {Corpsetrig for sewers}}};
+#list pete3kdb add {{{name} {corpseoff} {type} {corpses} {desc} {Turn corpsetrig off}}};
+#list pete3kdb add {{{name} {corpseon} {type} {corpses} {desc} {Turn corpsetrig on}}};
+#list pete3kdb add {{{name} {corpseclear} {type} {corpses} {desc} {Clear corpsetrig settings}}};
+#list pete3kdb add {{{name} {b} {type} {corpses} {desc} {Stop singing and perform dirge on the corpse here}}};
+#list pete3kdb add {{{name} {.corpse} {type} {corpses} {desc} {Get a corpse (coffin, freezer, then cooler) and perform dirge on it}}};
+
+#NOP -- boosts;
+#list pete3kdb add {{{name} {ein_brain} {type} {boosts} {desc} {Einsteins Brain: +3 INT}}};
+#list pete3kdb add {{{name} {vigiboost} {type} {boosts} {desc} {Vigilant flask boost: +15 cha etc}}};
+
+#NOP -- combat;
+#list pete3kdb add {{{name} {clear_defense} {type} {combat} {desc} {Clear defenses}}};
+#list pete3kdb add {{{name} {setup_defense} {type} {combat} {desc} {Setup defenses}}};
+#list pete3kdb add {{{name} {mystrategy} {type} {combat} {desc} {Mystrategy: default strategy setup}}};
+#list pete3kdb add {{{name} {stclear} {type} {combat} {desc} {Mystrategy: clear strategy}}};
+#list pete3kdb add {{{name} {setup_reflex} {type} {combat} {desc} {Set reflexes: healing hands, blade dance, martial assault, dirge a corpse on low karma}}};
+#list pete3kdb add {{{name} {def} {type} {combat} {desc} {Defend a player: def <name>}}};
+#list pete3kdb add {{{name} {3kr} {type} {combat} {desc} {Show the 3kreport kill stats}}};
+#list pete3kdb add {{{name} {set3kreport} {type} {combat} {desc} {Set 3kreport columns: killer, rounds, class, xp, coins}}};
+
+#NOP -- misc;
+#list pete3kdb add {{{name} {numoff} {type} {misc} {desc} {Turn numpad macros off}}};
+#list pete3kdb add {{{name} {numon} {type} {misc} {desc} {Turn numpad macros on}}};
+#list pete3kdb add {{{name} {mybrief} {type} {misc} {desc} {Set my brief settings back to default}}};
+#list pete3kdb add {{{name} {x} {type} {misc} {desc} {Examining & searching: x <thing>}}};
+#list pete3kdb add {{{name} {wa} {type} {misc} {desc} {map run to vnum or name}}};
+#list pete3kdb add {{{name} {gagson} {type} {misc} {desc} {turn gags on}}};
+#list pete3kdb add {{{name} {gagsoff} {type} {misc} {desc} {turn gags off}}};
+#list pete3kdb add {{{name} {bagset} {type} {misc} {desc} {set # of bags to cycle thru}}};
+#list pete3kdb add {{{name} {bag1} {type} {misc} {desc} {put all into bags 1 through bagcount}}};
+#list pete3kdb add {{{name} {bag2} {type} {misc} {desc} {empty bags back to inventory}}};
+#list pete3kdb add {{{name} {refd} {type} {misc} {desc} {drop forge and reforge 12 daggers}}};
+#list pete3kdb add {{{name} {quit} {type} {misc} {desc} {Quit guard: use quit REALLY to really quit}}};
+#list pete3kdb add {{{name} {.startlog} {type} {misc} {desc} {Bot debug log: .startlog on/off/del}}};
+#list pete3kdb add {{{name} {gypsyid} {type} {misc} {desc} {Identify the bags at the town gypsy, keep potions of experience, bag them again}}};
+#list pete3kdb add {{{name} {gypsyid-stop} {type} {misc} {desc} {Stop gypsyid}}};
+#list pete3kdb add {{{name} {bagcount} {type} {misc} {desc} {Count your bags and bagset the total (drops, gets and keeps the satchel first)}}};
+#list pete3kdb add {{{name} {abagson} {type} {misc} {desc} {Bag count at login on}}};
+#list pete3kdb add {{{name} {abagsoff} {type} {misc} {desc} {Bag count at login off}}};
+
+#NOP -- areas;
+#list pete3kdb add {{{name} {pryout} {type} {areas} {desc} {attempt to get out of prysmia room}}};
+#list pete3kdb add {{{name} {arena_kill_all} {type} {areas} {desc} {kill all arena mobs}}};
+#list pete3kdb add {{{name} {arena_kill_all2} {type} {areas} {desc} {kill all arena mobs except beloch}}};
+#list pete3kdb add {{{name} {pede_run} {type} {areas} {desc} {gather all pedes}}};
+#list pete3kdb add {{{name} {kayos_run} {type} {areas} {desc} {gathers all the hunting kayos mobs}}};
+#list pete3kdb add {{{name} {charm} {type} {areas} {desc} {Forest of charms steps: charm 1-8 or key, charm help}}};
+#list pete3kdb add {{{name} {amy1} {type} {areas} {desc} {Freeway bear (amy): walk part 1}}};
+#list pete3kdb add {{{name} {amy2} {type} {areas} {desc} {Freeway bear (amy): walk part 2}}};
+#list pete3kdb add {{{name} {amy3} {type} {areas} {desc} {Freeway bear (amy): walk part 3}}};
+#list pete3kdb add {{{name} {amy4} {type} {areas} {desc} {Freeway bear (amy): smash the grate, squeeze through, pry the crack}}};
+#list pete3kdb add {{{name} {amy5} {type} {areas} {desc} {Freeway bear (amy): go through the crack and walk the last part}}};
+
+#nop -- guild;
+#list pete3kdb add {{{name} {dh} {type} {guild} {desc} {Defensive Harmony: increase resistances for yourself or others}}};
+#list pete3kdb add {{{name} {hl} {type} {guild} {desc} {Heartening Laugh: +CON}}};
+#list pete3kdb add {{{name} {eva} {type} {guild} {desc} {Thought wave a mob to see its strengths and weaknesses: eva <mob>}}};
+
+
+.add_speedrun {home} {misc} {13717} {Jesse's house (home 986)};
+
+#NOP -- Section Z capsules for the corpsetrig (.szcaps for blue and orange, .szcapg for green). They hide;
+#NOP -- the game's answer when there is no capsule to swallow.;
+#NOP -- sz_quiet counts the swallow answers still to come from them. Answers come back in order, so a swallow;
+#NOP -- typed by hand after them still shows its answer.;
+#var sz_quiet 0;
+
+#alias {.szcaps}
+{
+    #math sz_quiet {$sz_quiet + 2};
+    swallow blue capsule;
+    swallow orange capsule;
+    #delay {sz_quiet_reset} {#var sz_quiet 0} {10};
+};
+
+#alias {.szcapg}
+{
+    #math sz_quiet {$sz_quiet + 1};
+    swallow green capsule;
+    #delay {sz_quiet_reset} {#var sz_quiet 0} {10};
+};
+
+#NOP -- One swallow answer came back. %1 is 1 to hide it when it came from .szcaps or .szcapg;
+#alias {.sz_quiet_answer}
+{
+    #if {$sz_quiet > 0}
+    {
+        #math sz_quiet {$sz_quiet - 1};
+        #if {%1}
+        {
+            #line gag;
+        };
+    };
+};
+
+#action {^There is no reason to 'swallow' here.$}
+{
+    .sz_quiet_answer 1;
+} {4};
+
+#action {^You swallow the pale %w capsule and feel}
+{
+    .sz_quiet_answer 0;
+} {4};
+
+#action {^You eat the pale %w capsule and feel}
+{
+    .sz_quiet_answer 0;
+} {4};
+
+#NOP -- A saved corpsetrig list may still have szCaps or szGreenCap, so they are swapped for the quiet ones.;
+#NOP -- It runs after the class closes, so corpseActions never becomes part of this class.;
+#alias {.sz_quiet_swap}
+{
+    #foreach {*corpseActions[]} {sz_i}
+    {
+        #if {"$corpseActions[$sz_i][name]" == "szCaps"}
+        {
+            #var corpseActions[$sz_i][name] {.szcaps};
+            #var corpseActions[$sz_i][action] {.szcaps};
+        };
+        #elseif {"$corpseActions[$sz_i][name]" == "szGreenCap"}
+        {
+            #var corpseActions[$sz_i][name] {.szcapg};
+            #var corpseActions[$sz_i][action] {.szcapg};
+        };
+    };
+};
+
+#class {player_aliases} {close};
+
+#NOP -- swap a saved szCaps or szGreenCap in the corpsetrig list for the quiet ones;
+.sz_quiet_swap;
+
+#NOP -- gypsyid: identify the bags at the town gypsy, see gypsyid.tin;
+#read chars/$user/gypsyid.tin;
+
+#NOP -- bagcount: count the bags and bagset, see bagcount.tin;
+#read chars/$user/bagcount.tin;

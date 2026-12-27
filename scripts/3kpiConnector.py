@@ -1,6 +1,8 @@
 import sys, requests, time
 from datetime import datetime, timedelta, timezone
 
+import threekpi
+
 def parse_cooldown(value):
     if value is None or value == "RDY" or (isinstance(value, str) and "xB" in value):
         return None
@@ -23,7 +25,7 @@ for i in range(len(sys.argv)):
     if i >= 2:
         data = " ".join([data, sys.argv[i]])
 
-headers = {'Content-Type': "application/json", 'Accept': "application/json"}
+headers = threekpi.headers()
 
 data = data.replace("x7B", "{")
 data = data.replace("x7D", "}")
@@ -45,6 +47,14 @@ for pair in data.strip().split(","):
 for k in list(parsed.keys()):
     if k.startswith("cooldown_"):
         parsed[k] = parse_cooldown(parsed[k])
+
+# detail_<power> : tier/energy/full cooldown, gathered into details for the eternal page
+details = {}
+for k in [k for k in parsed if k.startswith("detail_")]:
+    bits = (str(parsed.pop(k)) + "//").split("/")
+    details[k[len("detail_"):]] = {"tier": bits[0].strip(), "energy": bits[1].strip(), "cooldown": bits[2].strip()}
+if details:
+    parsed["details"] = details
 
 data = parsed
 

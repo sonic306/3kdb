@@ -5,11 +5,7 @@
 #var check_room 0;
 #var toggle_rift_room 1;
 #var toggle_rift_room_empty 1;
-#var bot[zodiac_bt] 0;
-#var bot[zodiac_purge_kill] 0;
 
-#NOP -- mobs are evil, set rolm to angel;
-touch angel rune;
 
 #var bot_message_1 '---- Celestial Zodiacs - All Targets  ----';
 #showme $bot_message_1;
@@ -20,7 +16,7 @@ touch angel rune;
 #action {Soul is not a living thing.} {kill soul 2} {2};
 
 #list botmobs clear;
-#list botmobs add {{{long} {Lost Soul of the Zodiac} {target} {soul}}};
+#list botmobs add {{{long} {Lost Soul of the Zodiac} {target} {lost soul}}};
 
 #list botmobs add {{{long} {Desecrator of Anubis} {target} {desecrator}}};
 #list botmobs add {{{long} {Desecrator of Thoth} {target} {desecrator}}};
@@ -148,16 +144,14 @@ touch angel rune;
 
 #list botmobs add {{{long} {Mimic} {target} {mimic}}};
 
-#action {A rift to forbidden treasures materializes before you!} {
-        #if {"$toggle_rift_room" == "1"} { 
+#NOP -- common/areas/celestial_zodiacs.tin announces the rift, then runs this while the bot is on;
+#var bot[zodiac_rift] {.zodiac_bot_rift};
+#alias {.zodiac_bot_rift} {
+    #if {"$toggle_rift_room" == "1"} {
         .pause;
-        #map get roomvnum zodiac_riftVnum;
-        #echo {<fff>RIFT ROOM OPEN!<088>};
-        ptell rift room open! roomvnum: $zodiac_riftVnum;
         #var toggle_rift_room 0;
         #ticker riftRoom {
             #if !$incombat {
-                rift;
                 fracture;
                 #map goto 54572;
                 open first chest;
@@ -176,21 +170,22 @@ touch angel rune;
             kill mimic;
         } {1};
     };
-} {1};
+};
 
 #action {As you land the final blow upon the mimic} {
     #delay 10 {
-        #if {"$zodiac_riftVnum" != ""} {rift;fracture;#map goto $zodiac_riftVnum};
-        #delay 3 {..};
+        #if {"$zodiac_riftVnum" != ""} {fracture;#map goto $zodiac_riftVnum};
+        #delay 3 {.unpause;glance};
     };
 } {1};
 
 #action {This chest has already been opened.} {
     #if {"$toggle_rift_room_empty" == "1"} {
         #var toggle_rift_room_empty 0;
-        rift;
+        #NOP -- The way out is fracture (rift was taken out of the game);
+        fracture;
         #map goto $zodiac_riftVnum;
-        #delay 3 {..};
+        #delay 3 {.unpause;glance};
     };
 } {1};
 
@@ -198,7 +193,7 @@ touch angel rune;
     .pause;
     kill abomination;
     #delay 6 {
-        .unpause;
+        .unpause;glance;
     };
 } {1};
 
@@ -207,117 +202,29 @@ touch angel rune;
 } {1};
 
 #action {Sight returns to your eyes, darkness becomes light again.} {
-    ..;
+    .unpause;glance;
 } {1};
 
 #action {^The warrior deftly disarms you!$} {
-    wield rod;
+    .rewield;
 } {1};
-
-#alias .chest_action {
-    .pause;
-    examine chest;
-    search chest;
-    #echo {chest found}
-};
 
 #action {You find some gold coins in the chest!} {get coins;exa chest} {1};
 
-#action {Your vision becomes blurry. While your surroundings are intriguing, your} {..} {1};
+#action {^Your vision becomes blurry. While your surroundings are intriguing, your$} {.unpause;glance} {1};
 
-
-#alias {.zodiac_resume_normal} {
-    #var bot[zodiac_bt] 0;
-    #var bot[zodiac_purge_kill] 0;
-    .unpause;
-    ..;
-};
-
-#alias {.zodiac_resume_backtrack} {
+#NOP -- A celestial left alive on this level blocks the way out. The map already moved, so undo it, back up to that;
+#NOP -- step and pause. Once the celestial is dead, .. sends the same step again;
+#action {^You cannot leave while dark celestials still roam this level.$} {
+    #map undo;
+    #math bot[step] {$bot[step] - 1};
     .pause;
-    glance;
-    #delay 2 {.zodiac_after_glance};
-};
-
-#alias {.zodiac_physical_backstep} {
-    #if {"$bot[zodiac_bt]" != "1"} {#return};
-    #if {$bot[step] <= 1} {#return};
-    #math {_zidx} {$bot[step] - 1};
-    #if {$_zidx < 1} {#return};
-    #list {bot[steps]} {get} {$_zidx} {zodiac_tok};
-    #format {zodiac_tok} {%p} $zodiac_tok;
-    #map get roomvnum zodiac_curv;
-    #if {"$zodiac_tok" == "u" && "$zodiac_curv" != "$bot[start_vnum]"} {
-        .zodiac_resume_normal;
-        #return;
-    };
-    #switch {"$zodiac_tok"} {
-        #case {"n"} {#send s};
-        #case {"s"} {#send n};
-        #case {"e"} {#send w};
-        #case {"w"} {#send e};
-        #case {"ne"} {#send sw};
-        #case {"nw"} {#send se};
-        #case {"se"} {#send nw};
-        #case {"sw"} {#send ne};
-        #case {"u"} {#send d};
-        #case {"d"} {#send u};
-        #case {"enter"} {#send out};
-        #case {"out"} {#send enter};
-        #case {"portal"} {#send portal};
-        #case {"fall"} {#send fall};
-        #case {"shadows"} {#nop};
-        #default {
-            #var bot[zodiac_bt] 0;
-            .unpause;
-            #showme {Zodiac backstep unknown token $zodiac_tok};
-            ..;
-        };
-    };
-    #if {"$bot[zodiac_bt]" == "1"} {
-        #math {bot[step]} {$bot[step] - 1};
-        #var {bot[walk]} {0};
-    };
-};
-
-#alias {.zodiac_after_glance} {
-    #if {"$bot[zodiac_bt]" != "1"} {#return};
-    #map get roomvnum zodiac_curv;
-    #if {"$zodiac_curv" == "$bot[start_vnum]"} {
-        .zodiac_resume_normal;
-        #return;
-    };
-    #if {$bot[foundmob]} {
-        #if {"$mob[target]" == "soul" || "$mob[target]" == "colossus" || "$mob[target]" == "mimic"} {
-            #var bot[zodiac_purge_kill] 1;
-            .unpause;
-            .determineBotAction;
-        } {
-            #var bot[zodiac_bt] 0;
-            .unpause;
-            .determineBotAction;
-        };
-    } {
-        #if {$bot[step] <= 1} {
-            #showme {Zodiac: celestial backtrack found no listed mob};
-            .zodiac_resume_normal;
-        } {
-            .pause;
-            .zodiac_physical_backstep;
-            #delay .3 {glance};
-            #delay 2 {.zodiac_after_glance};
-        };
-    };
-};
-
-#action {^You cannot leave while there are still celestials present on this level.$} {
-    #var bot[zodiac_bt] 1;
-    .pause;
-    mapUndo;
-    #delay .3 {glance};
-    #delay 2 {.zodiac_after_glance};
+    #echo {<fff>A celestial is still alive on this level. Kill it, then .. to carry on.<088>};
 } {1};
 
+#NOP -- The last step (fall) takes a few rounds to come out at the Threshold of Destiny, so the bot finishes;
+#NOP -- there, not as soon as it sends the fall (see .botFinishWait in common/bot/generic.tin);
+#var bot_finish_on {Type 'help dungeons' for details.};
 
 #class {bot} {close};
 #read common/bot/generic.tin;

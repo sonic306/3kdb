@@ -1,8 +1,8 @@
-#class 3kReport kill;
-#class 3kReport open;
+#class 3kreport kill;
+#class 3kreport open;
 
 #NOP --- Byron's Extravagant Reporting Machina ---;
-#NOP --- 3kReport to see the report            ---;
+#NOP --- 3kreport to see the report            ---;
 
 
 #NOP -- dreport is the object we use to select/customize which items to include in the report;
@@ -45,26 +45,26 @@
 
 #list dReportList indexate key;
 
-#NOP -- This section manages the aliases and toggling items in 3kReport;
-#alias format3kReportItem {
+#NOP -- This section manages the aliases and toggling items in 3kreport;
+#alias format3kreportItem {
     #format result {<acf>%+10s  %s<088>} {%1} {%2};
     #echo { $result};
 };
 
-#alias 3kReport-config {
-    #echo {<ffb>   Current 3kReport Settings   <088>\n};
-    format3kReportItem {Active} {Key};
+#alias 3kreport-config {
+    #echo {<ffb>   Current 3kreport Settings   <088>\n};
+    format3kreportItem {Active} {Key};
     #loop 1 &dReportList[] item {
         #if $dReportList[$item][active] {#var tmpActive <afb>ON<088>;} {#var tmpActive <caa>OFF<088>};
-        format3kReportItem {$tmpActive} {$dReportList[$item][key]};
+        format3kreportItem {$tmpActive} {$dReportList[$item][key]};
     };
     
-    #echo {\n  <cdc>3kReport<088> to view the 3k Kill Report};
-    #echo {\n  <efa>3kReport+<088> <bcc>key<088> to add an item to the Report};
-    #echo {  <efa>3kReport-<088> <bcc>key<088> to remove an item from the Report};
+    #echo {\n  <cdc>3kreport<088> to view the 3k Kill Report};
+    #echo {\n  <efa>3kreport+<088> <bcc>key<088> to add an item to the Report};
+    #echo {  <efa>3kreport-<088> <bcc>key<088> to remove an item from the Report};
 };
 
-#alias 3kReport- {
+#alias 3kreport- {
     #list dReportList indexate key;
     #if {"%0" != ""} {
         #list dReportList {find} {%0} {tempListIndex};
@@ -74,10 +74,10 @@
 
             #if $tempList[active] {
                 #var dReportList[+$tempListIndex][active] 0;
-                #echo {<caa>----  <fff> %0 <faa>removed <eee>from the <fff>3kReport <caa>  ----<088>};
+                #echo {<caa>----  <fff> %0 <faa>removed <eee>from the <fff>3kreport <caa>  ----<088>};
             } {
                 #var dReportList[+$tempListIndex][active] 0;
-                #echo {<caa>----  <fff> %0 <eee>is not currently on the <fff>3kReport  <caa>  ----<088>}   
+                #echo {<caa>----  <fff> %0 <eee>is not currently on the <fff>3kreport  <caa>  ----<088>}   
             };
         } {
             #echo { <caa>----  <fff> %0 <eee>is not an option.  Please check spelling of the "key" field.  <caa>  ----<088>};
@@ -85,7 +85,7 @@
     };
 };
 
-#alias 3kReport+ {
+#alias 3kreport+ {
     #list dReportList indexate key;
     #if {"%0" != ""} {
         #list dReportList {find} {%0} {tempListIndex};
@@ -94,10 +94,10 @@
             #var tempList $dReportList[+$tempListIndex];
 
             #if $tempList[active] {
-                #echo {<caa>----  <fff> %0 is already in the <fff>3kReport <caa>  ----<088>};
+                #echo {<caa>----  <fff> %0 is already in the <fff>3kreport <caa>  ----<088>};
             } {
                 #var dReportList[+$tempListIndex][active] 1;
-                #echo {<caa>----  <fff> %0 has been <bfd>added<088> to the <fff>3kReport  <caa>  ----<088>}   
+                #echo {<caa>----  <fff> %0 has been <bfd>added<088> to the <fff>3kreport  <caa>  ----<088>}   
             };
         } {
             #echo { <caa>----  <fff> %0 is not an option.  Please check spelling of the "key" field.  <caa>  ----<088>};
@@ -178,76 +178,43 @@
     #send {!(cstats};
 };
 
-#alias update_xp {
-    #if {"%1" == "start"} {
-        #line oneshot #action {^You have %* total xp.$} {
-            #if {$bot[active]} {
-                #math bot[stats][xp] 0;
-                #math bot[stats][loop][xp] 0;
-            };
-            #format my[xp] {%d} {%%1};
-            #unaction {^You have %* total xp.$};
-        } {2};
-		#delay {clear_action_0212a8} {#unaction {^You have %* total xp.$}} {2};
-        xp;
-        #if {"$draw[status][active]" == "on"} {#delay 2 {_caption_data_bot}};
-    } {
-        #if {$bot[active]} {
-            #math bot[stats][loop][mobs] {$bot[stats][loop][mobs] + 1};
-            #math bot[stats][mobs] {$bot[stats][mobs] + 1};
-        };
-        
-        #line oneshot #action {^You have %* total xp.$} {
-            #format temp_xp {%d} {%%1};
-            #if {$my[xp] > 0 && "$temp_exp" != "$my[xp]"} {
-                #if {$temp_xp > $my[xp]} {
-                    #math fight_xp {$temp_xp - $my[xp]};
-                    #if {$bot[active]} {
-                        #math bot[stats][xp] {$bot[stats][xp] + $fight_xp};
-                        #math bot[stats][loop][xp] {$bot[stats][loop][xp] + $fight_xp};
-                    };
-                    #format my[xp] {%d} {%%1};
-                } {
-                    #NOP -- If current xp is less than total xp (spent it on stats or died) update my[xp] to reflect the new baseline;
-                    #format my[xp] {%d} {%%1}; 
-                }
-            } {
-                #format my[xp] {%d} {%%1};
-            };
-            #unaction {^You have %* total xp.$};
-        };
-		#delay {clear_action_0212a8} {#unaction {^You have %* total xp.$}} {2};
-        xp;
-        #if {"$draw[status][active]" == "on"} {#delay 2 {_caption_data_bot}};
-    };
-
-    #line oneshot #action {^At this rate you will level in %*} {
-        #line gag;
-    } {2};
-		#delay {clear_action_1bc65a} {#unaction {^At this rate you will level in %*}} {2};
-};
-
 #alias update_coins {
     #NOP -- If the coins don't increase, we know we're down or there's another change making a measurement unreliable;
     #var fight_coins 0;
+    #NOP -- toggle kill_stats or coins_tracking off: no coins check and the fight gave 0 coins. Mages still check,;
+    #NOP -- since their familiar fetches (common/guilds/mage/heartbeat.tin) need my[score][coins] to be right;
+    #if {("$toggles[kill_stats]" == "0" || "$toggles[coins_tracking]" == "0") && "$guild" != "mage"}
+    {
+        #return;
+    };
     #action {^You are carrying %d coins in loose change.$} {
+        #if {"$toggles[hide_kill_coins]" == "1"} {#line gag};
         #var temp_coins %%1;
-        #if {$my[coins] > 0 && "$temp_coins" != "$my[coins]"} {
-            #if {$temp_coins > $my[coins]} {
-                #math fight_coins {$temp_coins - $my[coins]};
+        #if {$my[score][coins] > 0 && "$temp_coins" != "$my[score][coins]"} {
+            #if {$temp_coins > $my[score][coins]} {
+                #math fight_coins {$temp_coins - $my[score][coins]};
                 #if {$bot[active]} {
                     #math bot[stats][coins] {$bot[stats][coins] + $fight_coins};
                     #math bot[stats][loop][coins] {$bot[stats][loop][coins] + $fight_coins};
                 };
-                #format my[coins] {%d} {%%1};
+                .set_coins {%%1};
             } {
                 #NOP -- If current coins are less than starting coins, we'll update the new baseline;
-                #format my[coins] {%d} {%%1}; 
+                .set_coins {%%1}; 
             };
         } {
-            #format my[coins] {%d} {%%1};
+            .set_coins {%%1};
         };
         #unaction {^You are carrying %d coins in loose change.$};
+    };
+    #NOP -- toggle hide_kill_coins: hides the coins lines from the check after a kill, a coins you type shows;
+    #if {"$toggles[hide_kill_coins]" == "1"} {
+        #line oneshot #action {^You have %d coins in bags.$} {#line gag} {5};
+        #line oneshot #action {^You have %d coins in the bank.$} {#line gag} {5};
+        #delay {kill_coins_hide} {
+            #unaction {^You have %d coins in bags.$};
+            #unaction {^You have %d coins in the bank.$};
+        } {5};
     };
     coins;
 };
@@ -261,11 +228,12 @@
 };
 
 #alias _reportHeader1 {
-    #echo {<eef>   -=+=-  -=+=-              <088>    <cdc>3kReport-config<088> to customize    <eef>              -=+=-  -=+=-<088>};
-    #echo {<eef>   -=+=-                     <088>    <ecd>3kReport-clear<088>  to reset        <eef>                     -=+=-<088>};
+    #echo {<eef>   -=+=-  -=+=-              <088>    <cdc>3kreport-config<088> to customize    <eef>              -=+=-  -=+=-<088>};
+    #echo {<eef>   -=+=-                     <088>    <ecd>3kreport-clear<088>  to reset        <eef>                     -=+=-<088>};
+    .report_cap_note;
 };
 
-#alias 3kReport-clear {
+#alias 3kreport-clear {
     #list deathSummary_mob clear;
     #list deathSummary_killer clear;
     #list deathSummary_rounds clear;
@@ -286,10 +254,40 @@
     #list deathSummary_sp_spent clear;
     #list deathSummary_eternal_gxp clear;
     #list deathSummary_reps clear;
+    #list deathSummary_mob_attacks_total clear;
+    #list deathSummary_eternal_erad clear;
+    #list deathSummary_summons_killed clear;
+    #list deathSummary_songs_lost clear;
     #echo {<eef>   -=+=-  -=+=-  -=+=-  -=+=-<088>      <eaa>3k KILL REPORT CLEARED          <eef>-=+=-  -=+=-  -=+=-  -=+=-<088>};
 };
 
-#alias 3kReport {
+#NOP -- Kill report cap: every kill adds a row to each deathSummary list, and nothing else empties them.;
+#NOP -- Over a long session they can get big enough to crash tt++, so at report_cap_kills kills the report clears itself.;
+#NOP -- toggle report_cap turns this off. Called from common/corpsetrig.tin after each kill is added.;
+#var report_cap_kills 1000;
+#NOP -- The last lines of the report: when it clears itself and why.;
+#alias {.report_cap_note} {
+    #if {"$toggles[report_cap]" == "0"} {
+        #echo {<ffa>%s<088>} {        It never clears itself, toggle report_cap is off. A very long one can crash tt++.};
+        #return;
+    };
+    #format reportCapKills {%g} {$report_cap_kills};
+    #format reportCapNow {%g} {&deathSummary_mob[]};
+    #echo {<ffa>%s<088>} {        Clears itself at $reportCapKills kills, because a report that keeps growing can crash tt++.};
+    #echo {<ffa>%s<088>} {        Kills in it now: $reportCapNow. To turn that off: toggle report_cap};
+};
+#alias {.report_cap_check} {
+    #if {"$toggles[report_cap]" == "0"} {
+        #return;
+    };
+    #if {&deathSummary_mob[] < $report_cap_kills} {
+        #return;
+    };
+    3kreport-clear;
+    #echo {<ffa>3kreport: cleared after $report_cap_kills kills. A kill report that keeps growing all session can crash tt++, so it starts over. toggle report_cap turns this off.<088>};
+};
+
+#alias 3kreport {
     #if {&deathSummary_mob[] == 0} {
         #echo {<eef>   -=+=-  -=+=-  -=+=-  -=+=-<088>      <eaa>NO KILLS YET YOU PACIFIST     <eef>-=+=-  -=+=-  -=+=-  -=+=-<088>};
         _reportHeader1;
@@ -298,25 +296,25 @@
         #var tempReportStart 1;
         #format tmpTotalKills {%g} {$tempReportSize};
 
-        #NOP -- Filter the list either by # or mob name;            ;
+        #NOP -- Filter the list either by # or mob name;
         #NOP #if {"%1" != ""} {         ;
-        #NOP     #NOP -- If a # is provided, show the last # of kills - otherwise show the entire list;         ;
-        #NOP     #NOP -- If a word is provided, filter based on that monster;           ;
-        #NOP     #NOP -- Since tintin matches numbers as the word pattern, we'll have to rely on no digits being provided;          ;
+        #NOP     #NOP -- If a # is provided, show the last # of kills - otherwise show the entire list;
+        #NOP     #NOP -- If a word is provided, filter based on that monster;
+        #NOP     #NOP -- Since tintin matches numbers as the word pattern, we'll have to rely on no digits being provided;
         #NOP     #regex {%1} {%+1..d} {         ;
         #NOP         #math tempReportStart {$tempReportSize - %1};          ;
         #NOP         #if {%1 > $tempReportSize} {           ;
         #NOP             #format tmpTotalKills {%g} {$tempReportSize}           ;
         #NOP         } {            ;
         #NOP             #format tmpTotalKills {%g} {%1}            ;
-        #NOP         };         ;
+        #NOP         };
         #NOP     } {            ;
         #NOP         #format tmpWord {%p} {%1};         ;
         #NOP         #list tmpList filter {%i%*{$tmpWord}%*};           ;
-        #NOP         #list tmpList size tempReportSize;         ;
+        #NOP         #list tmpList size tempReportSize;
         #NOP         #format tmpTotalKills {%g} {$tempReportSize};          ;
-        #NOP     };         ;
-        #NOP };         ;
+        #NOP     };
+        #NOP };
         
         _reportHeader;
         
@@ -521,4 +519,10 @@
     };
 };
 
-#class 3kReport close;
+#NOP -- Any mix of capitals works, like 3kReport or 3KREPORT-clear. The commands above go first, so this only sees the other spellings.;
+#alias {^%i3kreport{|\+|-|-clear|-config}{| .*}$} {
+    #format report_cmd {%l} {%1};
+    3kreport$report_cmd%2;
+} {9};
+
+#class 3kreport close;

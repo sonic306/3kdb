@@ -12,6 +12,57 @@
 #var monitors[saturation-corpse] 85;
 #var monitors[saturation-stop] 80;
 
+#var _mcast 0;
+#var _mlastcast 0;
+#NOP -- %1 = the hpbar prot code, %2 = the spell. A spell cast in the last 8s that is still not up is skipped,;
+#NOP -- so one the MUD keeps refusing (not learned yet, too low level, no SP) does not hold up the rest.;
+#var _mdtry {};
+#alias {_mage_defcast} {
+    #format _mdt {%d} {$_mdtry[%1]};
+    #if {$_mnow - $_mdt >= 8} {
+        cast %2;
+        #var _mcast 1;
+        #var _mlastcast $_mnow;
+        #var _mdtry[%1] $_mnow;
+        #var _mdlast %1;
+    };
+};
+
+#NOP -- Mages get find familiar at guild level 8. _mfam_ok is 0 below that, and 1 while the guild level;
+#NOP -- isn't known yet (score at login fills it in);
+#alias {_mage_has_familiar} {
+    #var _mfam_ok 1;
+    #if {"$my[score][guild_level]" == "{[0-9]+}" && $my[score][guild_level] < 8} {
+        #var _mfam_ok 0;
+    };
+};
+
+#NOP -- A teleport or a linkdeath can leave the familiar behind, and then gem and golem material fetches fail.;
+#NOP -- Every 10 minutes out of combat, fcome checks it is with you. Its reply is hidden, and the game saying;
+#NOP -- there is no reason to fcome means it is missing, so find familiar is cast to bring it back (mage actions.tin);
+#alias {_mage_familiar_check} {
+    #format _mfnow {%T};
+    #if {$_mfnow - $_mfam_last < 600} {
+        #return;
+    };
+    #var _mfam_last $_mfnow;
+    #var _mfam_wait 1;
+    fcome;
+    #delay {mage_fam_wait} {
+        #var _mfam_wait 0;
+    } {10};
+};
+
+#NOP -- A teleport almost always leaves the familiar behind, so find familiar is cast a second after one.;
+#NOP -- If the familiar came along anyway the game only says you already have one, and that is hidden;
+#alias {_mage_familiar_soon} {
+    _mage_has_familiar;
+    #if {!$_mfam_ok || "$toggles[familiar_check]" == "0"} {
+        #return;
+    };
+    _mage_familiar_call 1;
+};
+
 #alias {_guild_heartbeat} {
 	#var mc_threshold 90;
     #var mc_danger 60;
@@ -19,23 +70,36 @@
     #math sp_threshold {$my[sp][max] * .90};
     #math sp_percent {$my[sp][current] * 100 / $my[sp][max]};
     #math hp_percent {$my[hp][current] * 100 / $my[hp][max]};
+    #var immersion_off 0;
+    checkStrategy {no_immersion} {#var immersion_off 1};
+    #NOP -- The bot only pauses for low SPs with strategy sp_regen on, and for low MC with strategy mc_regen on;
+    #var sp_regen_on 0;
+    checkStrategy {sp_regen} {#var sp_regen_on 1};
+    #var mc_regen_on 0;
+    checkStrategy {mc_regen} {#var mc_regen_on 1};
 
 	#if !$idle_flag {
-		#if $defs[MB] {#if !$my[prots][MB] {cast mindblank} {#nop}};
-		#if $defs[PA] {#if !$my[prots][PA] {cast prismatic aura} {#nop}};
-		#if $defs[PS] {#if !$my[prots][PS] {cast prismatic sphere} {#nop}};
-		#if $defs[A]  {#if !$my[prots][A]  {cast armor} {#nop}};
-		#if $defs[MG] {#if !$my[prots][MG] {cast major globe} {#nop}};
-		#if $defs[M]  {#if !$my[prots][M]  {cast mantle} {#nop}};
-		#if $defs[mg] {#if !$my[prots][mg] {cast minor globe} {#nop}};
-		#if $defs[ms] {#if !$my[prots][MS] {cast magnificent shield} {#nop}};
-		#if $defs[SS] {#if !$my[prots][SS] {cast stoneskin} {#nop}};
-		#if $defs[rs] {#if !$my[prots][RS] {cast rhino skin} {#nop}};
-		#if $defs[pe] {#if !$my[prots][PE] {cast protection from evil} {#nop}};
-		#if $defs[pg] {#if !$my[prots][PG] {cast protection from good} {#nop}};
-		#if $defs[shield] {#if !$my[prots][S] {cast shield} {#nop}};
-		#if $defs[blink] {#if !$my[prots][B] {cast blink} {#nop}};
-        #if $defs[blur] {#if !$my[prots][blur] {cast blur} {#nop}};
+		#NOP -- One defensive spell per beat, at least 2s apart, or the MUD says You may not cast another;
+		#NOP -- defensive spell so quickly. The next missing one goes on a later beat.;
+		_maint_unblock;
+		#format _mnow {%T};
+		#if {$_mnow - $_mlastcast < 2} {#var _mcast 1} {#var _mcast 0};
+		#if !$_mcast {#if $defs[MB] {#if !$my[prots][MB] {_mage_defcast MB {mindblank}} {#nop}}};
+		#if !$_mcast {#if $defs[PA] {#if !$my[prots][PA] {_mage_defcast PA {prismatic aura}} {#nop}}};
+		#if !$_mcast {#if $defs[PS] {#if !$my[prots][PS] {_mage_defcast PS {prismatic sphere}} {#nop}}};
+		#if !$_mcast {#if $defs[A]  {#if !$my[prots][A]  {_mage_defcast A {armor}} {#nop}}};
+		#if !$_mcast {#if $defs[MG] {#if !$my[prots][MG] {_mage_defcast MG {major globe}} {#nop}}};
+		#if !$_mcast {#if $defs[M]  {#if !$my[prots][M]  {_mage_defcast M {mantle}} {#nop}}};
+		#if !$_mcast {#if $defs[mg] {#if !$my[prots][mg] {_mage_defcast mg {minor globe}} {#nop}}};
+		#if !$_mcast {#if $defs[ms] {#if !$my[prots][MS] {_mage_defcast MS {magnificent shield}} {#nop}}};
+		#if !$_mcast {#if $defs[SS] {#if !$my[prots][SS] {_mage_defcast SS {stoneskin}} {#nop}}};
+		#if !$_mcast {#if $defs[rs] {#if !$my[prots][RS] {_mage_defcast RS {rhino skin}} {#nop}}};
+		#if !$_mcast {#if $defs[pe] {#if !$my[prots][PE] {_mage_defcast PE {protection from evil}} {#nop}}};
+		#if !$_mcast {#if $defs[pg] {#if !$my[prots][PG] {_mage_defcast PG {protection from good}} {#nop}}};
+		#if !$_mcast {#if $defs[shield] {#if !$my[prots][S] {_mage_defcast S {shield}} {#nop}}};
+		#if !$_mcast {#if $defs[blink] {#if !$my[prots][B] {_mage_defcast B {blink}} {#nop}}};
+		#NOP -- Nothing reads blur from the hpbar, so it is last and _mage_defcast spaces the recasts;
+		#if !$_mcast {#if $defs[blur] {#if !$my[prots][blur] {_mage_defcast blur {blur}} {#nop}}};
 
 		#if !$deeppocket {#if {$my[sp][current] > 500} {cast extension 3;cast deeppockets}};
 	} {#NOP;};
@@ -51,40 +115,58 @@
     };
 
     #if !$idle_flag {
-        #if {$my[coins] > 2100} {#var ffetch_coins 1} {#var ffetch_coins 0};
-        #if {$my[gem] < 90 && !$go_fetch && $ffetch_coins} {
+        #if {$my[score][coins] > 2100} {#var ffetch_coins 1} {#var ffetch_coins 0};
+        _mage_has_familiar;
+        #if {$_mfam_ok && !$incombat && "$toggles[familiar_check]" != "0"} {
+            _mage_familiar_check;
+        };
+        #if {$_mfam_ok && $my[gem] < 90 && !$go_fetch && $ffetch_coins} {
             #var go_fetch 1;
             ffetch gem;
             #list stats[gem] add $total_rounds;
         };
+        #NOP -- toggle shop_fetch: no familiar, so the guild shop instead (shopfetch.tin);
+        _mage_shop_tick;
 
         #NOP -- Conditions to stop bot (low sps or low mental cognition (MC));
-        #if {$hpbar_mc < $mc_danger && !$bot_toggle && $bot[active]} {
+        #NOP -- only a bot that is walking: one you (or a death) paused stays paused, see bot[autopause] in .pause;
+        #if {$mc_regen_on && $hpbar_mc < $mc_danger && !$bot_toggle && $bot[active] && !$bot[paused]} {
             ptell Pausing to study spellbook.;
             #var bot_toggle 1;
             .pause;
+            #var bot[autopause] 1;
             #ticker mcBotResume {
                 #NOP -- updated hpbar doesn't come through if you're regenning out of combat;
                 hp;
-                #if {$hpbar_mc > $mc_threshold} {
+                #NOP -- Turning strategy mc_regen off ends the wait too;
+                #if {$hpbar_mc > $mc_threshold || "$mc_regen_on" != "1"} {
                     #var bot_toggle 0;
-                    #if {!$incombat} {..} {.unpause};
+                    #if {"$bot[autopause]" == "1"} {
+                        #var bot[autopause] 0;
+                        #if {!$incombat} {..} {.unpause};
+                    };
                     #unticker mcBotResume;
                 };
             } {2};
         };
 
-        #if {$my[sp][current] < $sp_danger && !$bot_toggle && $bot[active] && !$my[immersion][count] && !$my[immersion][active]} {
-            #if {!$my[hm][heal] && !$my[eternal][heal]} {
+        #if {$sp_regen_on && $my[sp][current] < $sp_danger && !$bot_toggle && $bot[active] && !$bot[paused] && (!$my[immersion][count] || $immersion_off) && "$my[immersion][active]" != "1"} {
+            #NOP -- quoted: a mage without eternal has no my[eternal][heal], and an unset one made the whole #if false;
+            #if {"$my[hm][heal]" != "1" && "$my[eternal][heal]" != "1"} {
                 ptell Pausing to regenerate SPs.;
                 #var bot_toggle 1;
                 .pause;
+                #var bot[autopause] 1;
                 #ticker spBotResume {
                     #NOP -- updated hpbar doesn't come through if you're regenning out of combat;
                     hp;
-                    #if {$my[sp][current] > $sp_threshold || $my[immersion][active]} {
+                    #NOP -- Turning strategy sp_regen off ends the wait too;
+                    #if {$my[sp][current] > $sp_threshold || "$my[immersion][active]" == "1" || "$sp_regen_on" != "1"} {
                         #var bot_toggle 0;
-                        #if {!$incombat} {..} {.unpause};
+                        #if {"$bot[autopause]" == "1"} {
+                            #var bot[autopause] 0;
+                            #if {!$incombat} {..} {.unpause};
+                        };
                         #unticker spBotResume;
                     };
                 } {2};
@@ -115,7 +197,7 @@
     };
 
     #NOP -- Cull the unhealthy summons during immersion - we'll do this every 20 rounds;
-    #if {!$idle_flag && $my[immersion][active]} {
+    #if {!$idle_flag && "$my[immersion][active]" == "1"} {
         #if $summoner {
             checkStrategy {summon_cull} {
                 #if {$my[immersion][rounds] == 70} {_summonTankSwap};
@@ -132,7 +214,7 @@
 			#var self_haste 1;
 		};
 
-        #if {$my[immersion][count] && !$my[immersion][rounds] && ($my[golem][reset] > 80 || $my[sp][current] < $sp_danger)} {
+        #if {!$immersion_off && $my[immersion][count] && !$my[immersion][rounds] && ($my[golem][reset] > 80 || $my[sp][current] < $sp_danger)} {
             #var my[immersion][active] 1;
             cast mystic immersion;
             checkStrategy {gstrength} {

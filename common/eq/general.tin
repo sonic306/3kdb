@@ -8,10 +8,48 @@
 
 #action {^You wield %*.} {#var wielded %1} {2};
 #action {^Wielded: %*} {#format wielded {%p} {%1}} {2};
-#action {^You unwield %*.} {#var wielded  ;} {2};
+#action {^You unwield %*.} {
+    #var wielded  ;
+    #NOP -- Death Taco notes what its cheese or hot sauce strips, to wield it again (common/areas/deathtaco.tin);
+    #if {$dt_cheese || $dt_sauce} {
+        #var dt_unwielded[%1] 1;
+    };
+} {2};
+
+#NOP -- Disarmed: wield the same weapon again. A disarm prints no unwield, so $wielded still has it (rolm.tin sets rod;
+#NOP -- for the Rod of Lordly Might, whose forms show their own names). Nothing known yet: try rod, like the bots did.;
+#NOP -- A disarm can drop the weapon on the floor or leave it unkept, so it is picked up first and kept again after.;
+#NOP -- When it is still in your inventory the get just says it isn't here.;
+#alias {.rewield} {
+    #if {$idle_flag} {#return};
+    #var rewield_id rod;
+    #if {&wielded} {
+        #if {"$wielded" != "" && &{eq_data[]} > 0} {
+            #list eq_data indexate long;
+            #list eq_data find {$wielded} tmpIx;
+            #if {$tmpIx > 0} {
+                #var rewield_id {$eq_data[$tmpIx][alias]};
+            };
+        };
+    };
+    get $rewield_id;
+    wield $rewield_id;
+    keep $rewield_id;
+};
+#NOP -- toggle rewield. The zodiac bots call .rewield from their own action, so they rewield either way;
+#action {^%* disarms you!$} {
+    #if {"$toggles[rewield]" != "0"} {
+        .rewield;
+    };
+} {2};
 
 
-#NOP -- Pol holy torch;
-#action {Wisewoman says: You may need this torch. It is said to be very bright.} {light torch;keep torch} {2};
+#NOP -- Pol holy torch, toggle pol_torch;
+#action {Wisewoman says: You may need this torch. It is said to be very bright.} {
+    #if {"$toggles[pol_torch]" != "0"} {
+        light torch;
+        keep torch;
+    };
+} {2};
 
 #class eq_general close;

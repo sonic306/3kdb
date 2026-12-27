@@ -26,6 +26,20 @@
 #NOP -- Minimum GP1 for recall pain;
 #var my[psicorps][recall_pain_min_gp1] .5;
 
+#NOP -- Which power the Vg implant maintains. gs_powers switches this to;
+#NOP -- improved vigor when gs lists it;
+#var vigor_power vigor;
+
+#NOP -- Greater concussion (gc implant) is used every x rounds;
+#var gc_round_interval 15;
+#var gc_last_round 0;
+
+#var fight_bblast 0;
+
+#var fshroud_left 0;
+#var fshroud_round 0;
+#var fshroud_int 0;
+
 
 #NOP -- Alias to swap animal affinity;
 #var aa_used 1;
@@ -106,15 +120,15 @@
 	_check_power {SP} {shield of prudence};
 	_check_power {Cp} {combat precognition};
 	_check_power {PR} {precognition};
-	_check_power {D} {dodge};
 	_check_power {Eb} {energy barrier};
 	_check_power {Ib} {inertial barrier};
 	_check_power {Di} {displacement};
 	_check_power {IB} {improved biofeedback};
 	_check_power {IV} {improved valor};
+	_check_power {Ab} {ablating};
 	
-	#NOP -- Health
-	_check_power {Vg} {vigor};
+	#NOP -- Health;
+	_check_power {Vg} {$vigor_power};
 	_check_power {Gv} {greater verve};
 	#if {$my[powers][IB][active]} {#NOP} {_check_power {Bf} {biofeedback}};
 	_check_power {Iv} {improved verve};
@@ -127,7 +141,6 @@
 	_check_power {Bo} {bolt};
 	_check_power {Tl} {talons};
 	_check_power {CP} {combat prescience};
-	_check_power {E} {expertise};
 	_check_power {Sj} {steel jaw};	
 	#if {$my[powers][Sj][active]} {#NOP} {_check_power {Ij} {iron jaw}};
 
@@ -137,6 +150,7 @@
 	_check_power {Ac3} {astral construct 3};
 	_check_power {Ac4} {astral construct 4};
 	_check_power {Ac5} {astral construct 5};
+	_check_power {Ac6} {astral construct 6};
 	_check_power {BC} {greater biocurrent};
 	#if {$my[powers][BC][active]} {#NOP} {_check_power {bc} {biocurrent}};
 	_check_power {Cg} {conductive grasp};
@@ -174,9 +188,44 @@
 	#NOP -- The "if I haven't done anything yet and have Psi/Stam Section;
 	#NOP --- Blur, Demoralize, Recall Pain & Recall Agony;
 
+	#if {$mip[round] == 0} {#var fight_bblast 0};
+
 	#if {!$hbp} {
 		#if {$my[implants][dm][active] && !$mob[demoralize] && $incombat} {
 			checkStrategy {demoralize} {_use_power demoralize};
+		};
+	};
+
+	#if {!$hbp} {
+		_bblast_ok;
+		#if {$my[implants][bb][active] && $incombat && !$fight_bblast && $bblast_ok} {
+			checkStrategy {bblast} {_use_power brilliant blast};
+			#if {$hbp} {#var fight_bblast 1};
+		};
+	};
+
+
+	#if {$mip[round] == 0} {#var fshroud_left 0;#var fshroud_round 0};
+	#if {$incombat && $mip[round] > 0 && $mip[round] != $fshroud_round} {
+		#var fshroud_round $mip[round];
+		#if {$fshroud_left > 0} {#math fshroud_left {$fshroud_left - 1}};
+	};
+	#if {!$hbp} {
+		#if {$my[implants][fs][active] && $incombat && $fshroud_left <= 0} {
+			checkStrategy {fshroud} {_use_power flaming shroud};
+			#if {$hbp} {
+				#if {$fshroud_int > 0} {#math fshroud_left {$fshroud_int / 2}} {#var fshroud_left 20;fsint};
+			};
+		};
+	};
+
+	#if {$mip[round] < $gc_last_round} {#var gc_last_round 0};
+	#if {!$hbp} {
+		#if {$my[implants][gc][active] && $incombat && $mip[round] > 0 && $mip[round] != $gc_last_round} {
+			#if {$mip[round] % $gc_round_interval == 0} {
+				_use_power greater concussion;
+				#if {$hbp} {#var gc_last_round $mip[round]};
+			};
 		};
 	};
 
@@ -208,6 +257,24 @@
   gp_round_maintenance;
 };
 
+#alias {_bblast_ok} {
+	#var bblast_ok 0;
+	#var bblast_total 0;
+	#var bblast_aggro 0;
+	#foreach {$room[mobs][%*]} {bblast_mob} {
+		#if {"$bblast_mob[autoName]" != ""} {
+			#math bblast_total {$bblast_total + 1};
+			#if {"$bblast_mob[aggressive]" == "1"} {#math bblast_aggro {$bblast_aggro + 1}};
+		};
+	};
+	#if {$bblast_total == 1 || ($bblast_total > 1 && $bblast_aggro == $bblast_total)} {#var bblast_ok 1};
+};
+
+#alias {fsint} {
+	#send {score short};
+	#line oneshot #action {Str: %d%sDex: %d%sWis: %d%sInt: %d%sCon: %d%s Cha: %d} {#var fshroud_int %%7};
+};
+
 #NOP -- Alias to check if the power is active;
 #alias _check_powers_list {
 	#var found_power 0;
@@ -224,7 +291,7 @@
 #NOP -- %1 - power short name;
 #NOP -- %2 - full power name;
 #alias {_check_power} {
-  #if {!$hbp} {
+  #if {!$hbp && @maint_want{%1}} {
 	_check_powers_list %1;
 	#if $found_power {
       #if {!$my[implants][%1][active] && $my[powers][%1][active]} {
@@ -234,7 +301,7 @@
       #elseif {$my[powers][%1][time] < 10} {
         #if {$_DEBUG_HB} {#echo {<dee>[debug_heartbeat] refreshing %2<088>}};
         _use_power %2;
-		#send {hp};
+        #if {$hbp} {#var my[powers][%1][time] 99};
       };
       #else {
         #NOP;
@@ -243,7 +310,7 @@
       #if {$my[implants][%1][active]} {
         #if {$_DEBUG_HB} {#echo {<dee>[debug_heartbeat] turning on %2<088>}};
         _use_power %2;
-		#send {hp};
+        #if {$hbp} {#var my[powers][%1][active] 1;#var my[powers][%1][time] 99};
       };
       #else {
         #NOP;
@@ -257,7 +324,7 @@
 };
 
 #alias {_check_adapt_body} {
-  #if {!$hbp} {
+  #if {!$hbp && @maint_want{ab}} {
 	_check_powers_list ab;
     #if $found_power {
       #if {!$my[implants][%1][active] && $my[powers][ab][active]} {
@@ -303,7 +370,8 @@
 #alias {_use_power} {
 	#if $my[dead] {#NOP} {
 		#var tmp_last_power_used %0;
-		#action {{You must wait %d round%w before you can use this power again.|You may only use one power per round.}} {
+		#NOP -- Raw regex inside {{ }}, so no TinTin %d or %w. No backslashes either, since this runs from inside an alias;
+		#action {{You must wait [0-9]+ rounds? before you can use this power again[.]|You may only use one power per round[.]}} {
 			#echo {<069>==> Failed to use $tmp_last_power_used<900>};
 		} {2};
 

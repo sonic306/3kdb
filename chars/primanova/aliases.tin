@@ -44,7 +44,7 @@
 }
 
 #alias {3kr} {
-    3kReport
+    3kreport
 };
 
 #alias {customcorpsetrig} {

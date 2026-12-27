@@ -17,18 +17,122 @@
 #action {As Banu teleports into his chamber, he's angered by the presence of his} {kill banu} {2};
 
 #NOP -- NECROPOLIS - BANU STEPS FOR MYSTIC CLOAK;
+
+#alias {banu-help} {
+    #echo {     <fff>Mystic Cloak Helper Aliases<088>};
+    #echo {<eaf>---------------------------------------------<088>};
+    #echo {<fff>Alias       -       What the alias does<088>};
+    #echo {};
+    #echo {<cdd>banu1       -       examine torch/search torch/get key/look at key<088>};
+    #echo {<cdd>banu2       -       examine trees/search trees<088>};
+    #echo {<cdd>banu3       -       examine pillar/search pillar/grab orb/look at orb (requires flying)<088>};
+    #echo {<cdd>banu4       -       examine fountain/search fountain/get journal/examine journal<088>};
+    #echo {<cdd>banu5       -       examine pathway/search pathway/enter<088>};
+    #echo {<cdd>banu6       -       say hi/friend/tower/sigils/coven/give journal to knight<088>};
+    #echo {<cdd>banu7       -       open powder/sprinkle powder<088>};
+    #echo {<cdd>banu8       -       examine ivy/search ivy/get dynamite/look at dynamite<088>};
+    #echo {<cdd>banu9       -       ignite dynamite/drop dynamite<088>};
+    #echo {<cdd>banu99      -       examine runes/search runes/get necklace/look at necklace<088>};
+    #echo {<cdd>banu10      -       enter<088>};
+    #echo {<cdd>banu11      -       examine statues/search statues/pry orb/get orb/grab orb/look at orb<088>};
+    #echo {<cdd>banu12      -       examine sigil/search sigil/north<088>};
+    #echo {<eaf>---------------------------------------------<088>};
+};
+
 #alias {banu1} {examine torch;search torch;get key;look at key};
-#action {returns to its normal position, you discover a key lodged behind} {ptell found necropolis key};
+#NOP -- The found ptells in this file only go out with toggle area_ptells on;
+#action {returns to its normal position, you discover a key lodged behind} {
+    #if {"$toggles[area_ptells]" != "0"} {
+        ptell found necropolis key;
+    };
+};
 
 #alias {banu2} {examine trees;search trees};
 
 #alias {banu3} {examine pillar;search pillar;grab orb;look at orb;#echo {<ffa>You have to fly<088>}};
-#action {This orb exudes an aura of magical energy that almost seems to guide} {ptell found first orb};
+#action {This orb exudes an aura of magical energy that almost seems to guide} {
+    #if {"$toggles[area_ptells]" != "0"} {
+        ptell found first orb;
+    };
+};
 
 #alias {banu4} {examine fountain;search fountain;get journal;examine journal};
-#action {the inside of the basin and discover a small journal that you decide to} {ptell found journal};
+#action {the inside of the basin and discover a small journal that you decide to} {
+    #if {"$toggles[area_ptells]" != "0"} {
+        ptell found journal;
+    };
+};
 
 #alias {banu5} {examine pathway;search pathway;enter};
+
+#NOP -- The Step 5 opening moves between the five pathway rooms north of the Center of the Necropolis.;
+#NOP -- The map reaches the alcove from the Center with .ride erah_opening.;
+#NOP -- It walks the pathway and searches each room until the orb lights the opening, then enters.;
+#NOP -- Leaving the alcove walks back the same steps, so it always ends in the Center.;
+#var erah_open[dirs] {n;n;n;e;e};
+#var erah_open[back] {s;s;s;w;w};
+#var erah_open[i] {0};
+#var erah_open[rooms] {28859;28860;28861;28862;28863};
+
+#NOP -- A hand typed banu5 or enter has no map exit to follow, so these actions keep the map right.;
+#NOP -- A typed out in the alcove runs the out exit (.erah_out), so it needs nothing extra.;
+#NOP -- The orb line saves which pathway room holds the opening, unless a ride already counted it.;
+#action {^opening through the trees that you could probably enter.} {
+    #map get roomvnum erah_open[vnum];
+    #list erah_open_rooms create {$erah_open[rooms]};
+    #list erah_open_rooms find {$erah_open[vnum]} erah_open[found];
+    #if {$erah_open[found] > 0} {
+        #var erah_open[i] {$erah_open[found]};
+    };
+} {2};
+
+#NOP -- Walking into the alcove puts the map there if it was left on the pathway.;
+#NOP -- Room lines come with the -R-_ and -D-_ markers in front, so both patterns allow them.;
+#action {^{-D-_|}You have discovered a hidden alcove within the trees.} {
+    #map get roomvnum erah_open[vnum];
+    #if {$erah_open[vnum] != 54471} {
+        #map goto {54471};
+    };
+} {2};
+
+#alias {.erah_search} {
+    #var erah_open[i] {0};
+    #class {erah_open_wait} {kill};
+    #class {erah_open_wait} {open};
+    #action {^You search the pathway closely but find nothing of interest.} {
+        .erah_search_next;
+    } {3};
+    #NOP -- Only one action fires for a line, so this one enters and then tells the ride it arrived.;
+    #action {^You begin searching the pathway and your magical orb glows} {
+        #class {erah_open_wait} {kill};
+        #send {enter};
+        .ride_arrived;
+    } {2};
+    #class {erah_open_wait} {close};
+    .erah_search_next;
+};
+
+#alias {.erah_search_next} {
+    #math erah_open[i] {$erah_open[i] + 1};
+    #list erah_open_steps create {$erah_open[dirs]};
+    #if {$erah_open[i] > &erah_open_steps[]} {
+        #class {erah_open_wait} {kill};
+        #echo {<faa>Erah: no opening on the pathway, the orb from Step 3 is needed to find it.<088>};
+        ridestop;
+        #return;
+    };
+    $erah_open_steps[$erah_open[i]];
+    search pathway;
+};
+
+#NOP -- The moves out are sent past the mapper, the map exit already puts the map in the Center.;
+#alias {.erah_out} {
+    #send {out};
+    #list erah_open_steps create {$erah_open[back]};
+    #loop {$erah_open[i]} {1} {erah_open_n} {
+        #send {$erah_open_steps[$erah_open_n]};
+    };
+};
 
 #alias {banu6} {
     say hi;
@@ -42,26 +146,50 @@
 #alias {banu7} {open powder;sprinkle powder};
 
 #alias {banu8} {examine ivy;search ivy;get dynamite;look at dynamite};
-#action {dynamite and decide to hang onto it.} {ptell found dynamite};
+#action {dynamite and decide to hang onto it.} {
+    #if {"$toggles[area_ptells]" != "0"} {
+        ptell found dynamite;
+    };
+};
 
 #alias {banu9} {ignite dynamite;drop dynamite};
 #alias {banu99} {examine runes;search runes;get necklace;look at necklace};
-#action {A strange necklace flashes brilliantly when picked up!} {ptell picked up necklace};
+#action {A strange necklace flashes brilliantly when picked up!} {
+    #if {"$toggles[area_ptells]" != "0"} {
+        ptell picked up necklace;
+    };
+};
 
 #alias {banu10} {enter};
 
 #alias {banu11} {examine statues;search statues;pry orb;get orb;grab orb;look at orb;#echo {<ffa>You have to fly!<088>}};
-#action {You grab the dull orb before it closes back up.} {ptell found second orb};
+#action {You grab the dull orb before it closes back up.} {
+    #if {"$toggles[area_ptells]" != "0"} {
+        ptell found second orb;
+    };
+};
 
 #alias {banu12} {examine sigil;search sigil;north};
 
 #nop banshee;
+
+#alias {banshee-help} {
+    #echo {     <fff>Banshee Helper Aliases<088>};
+    #echo {<ffa>-------------------------------------<088>};
+    #echo {<fff>Alias           -       What the alias does<088>};
+    #echo {};
+    #echo {<ebc>banshee_dispel  -       dispels magic<088>};
+    #echo {<ebc>banshee_fear    -       fears mob out of room<088>};
+    #echo {<ebc>banshee_jar     -       examine shelves/search shelves/fly/reach for jar/land/get jar/read runes<088>};
+    #echo {<ffa>-------------------------------------<088>};
+};
+
 #alias {guy1} {$guyahicode};
 #action {Your mind is filled with the word '%w'.} {#var guyahicode %1} {2};
 
 #alias {banshee_fear} {
     #if {"$guild" == "psicorps"} {[suggestion guardian};
-    #if {"$guild" == "necromancer"} {#5 turn undead}
+    #if {"$guild" == "necromancer"} {turn undead}
 };
 
 #alias {banshee_dispel} {
@@ -128,5 +256,97 @@
     start;
     #5 throw axe;
 };
+
+#NOP -- Knight's tour solver - knight6/knight8 start a game, or take the starting col and row;
+#alias {knight6}
+{
+    #NOP -- With no position, sign up and start the game. Round 1 then runs the solver;
+    #if {"%1" == ""}
+    {
+        #var knightSolve 1;
+        play;
+        start;
+        #return;
+    };
+    #echo {calling knight6 solver};
+    #script {python3 scripts/knight6.py %1 %2};
+};
+
+#alias {knight8}
+{
+    #NOP -- With no position, sign up and start the game. Round 1 then runs the solver;
+    #if {"%1" == ""}
+    {
+        #var knightSolve 1;
+        play;
+        start;
+        #return;
+    };
+    #echo {calling knight8 solver};
+    #script {python3 scripts/knight8.py %1 %2};
+};
+
+#NOP -- Set game version, then col then row;
+#alias {_setPosition %1 %2 %3} {
+    #var knightCol 0;
+    #var knightRow %2;
+    #math knightCol {%3 - 2};
+    #if {"%1" == "6"} {
+        #delay solveKnight {knight6 $knightCol $knightRow} 1;
+    };
+    #if {"%1" == "8"} {
+        #delay solveKnight {knight8 $knightCol $knightRow} 1;
+    };
+};
+
+#var knightSolve 1;
+#action {%*Round 1 of 35%*} {
+    #if $knightSolve {
+        #var knightSolve 0;
+        #line multishot 6 #action {^{[0-9]+}  %* %* %* %* %* %*} {
+            #var tmpList %%0;
+            #list tmpList explode { };
+            #loop 1 &tmpList[] i {
+                #if {"$tmpList[$i]" == "*"} {
+                    _setPosition 6 $tmpList[1] $i;
+                };
+            };
+        } {1};
+    };
+} {1};
+
+#action {%*Round 1 of 63%*} {
+    #if $knightSolve {
+        #var knightSolve 0;
+        #line multishot 8 #action {^{[0-9]+}  %* %* %* %* %* %* %* %*} {
+            #var tmpList %%0;
+            #list tmpList explode { };
+            #loop 1 &tmpList[] i {
+                #if {"$tmpList[$i]" == "*"} {
+                    _setPosition 8 $tmpList[1] $i;
+                };
+            };
+        } {1};
+    };
+} {1};
+
+#action {The game of the advanced knight's tour has ended.} {
+    #var knightSolve 1;
+} {1};
+
+#action {The game of the knight's tour has ended.} {
+    #var knightSolve 1;
+} {1};
+
+#NOP -- Replay the tour until the objective is complete (e.g. 1/5 plays 4 more);
+#action {Objective 'Win the %*Knight's Tour Challenge' of '%*' : %d/%d.} {
+    #if {%3 < %4} {
+        #echo {<cfa>Knight's tour objective %3/%4, starting another game<088>};
+        #delay {knightReplay} {play;start} {2};
+    };
+    #else {
+        #echo {<cfa>Knight's tour objective complete (%3/%4)<088>};
+    };
+} {1};
 
 #class {area_erah} {close}

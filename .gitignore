@@ -21,7 +21,6 @@ password.tin
 krat/
 private.tin
 statboosts.tin
-ips.tin
 ips_temp.tin
 common/guilds/necromancer/InvokePrime.tin
 sftp.json
@@ -32,9 +31,17 @@ stormer.tin
 
 
 
+chars/*/private
+chars/*/vars.tin
+vars/boot.tin
+vars/lucanus.tin
+vars/dblog_*
+
+scripts/area_walk.py
+scripts/lucanus_paths.py
+scripts/__pycache__/
+
 notes/
-common/bot/bots/knight-tour-solver-6.py
-common/bot/bots/knight-tour-solver-8.py
 chars/toren/notes.md
 chars/oscar/notes
 Psicorps Notes.xlsx
@@ -48,3 +55,12 @@ breed.map
 chars/askum/mapstuff.tin
 common/3kReport_temp.tin
 .claude/settings.local.json
+CLAUDE.md
+
+# Startup menu state (startmenu.tin)
+chars/startmenu_data.tin
+chars/guest/
+chars/*/guild.tin
+
+# 3kpi API token (see scripts/threekpi.py)
+.3kpi_token

@@ -21,6 +21,7 @@
 #CONFIG           {VERBATIM CHAR}	{\}
 #CONFIG           {VERBOSE}		    {OFF}
 #CONFIG           {WORDWRAP}		{ON}
+#delay {packet_patch} {#CONFIG {PACKET PATCH} {3.00}} {10};
 #PATHDIR          {d}	{u}	{32}
 #PATHDIR          {e}	{w}	{2}
 #PATHDIR          {n}	{s}	{1}

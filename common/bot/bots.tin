@@ -1,228 +1,8 @@
-#class {botlist} {kill}
+#NOP -- Every bot goes here, one .add_bot line each, under the header it fits. The commands that use them are;
+#NOP -- in common/bot/bot_logic.tin, read first so this file still works when it is read on its own.;
+#read common/bot/bot_logic.tin;
+
 #class {botlist} {open}
-
-#read common/bot/bot_cycle.tin;
-
-#alias {.resume} {
-    #if {"$lastBot[area]" == "Section Z"} {
-        #map run 24786;
-        unpause game;
-        #echo {10 seconds until $lastBot[rating] resumes...};
-        #delay 10 {..};
-    } {
-        #if {$lastBot[pause_room]} {
-            #map run $lastBot[pause_room];
-        };
-        #echo {10 seconds until $lastBot[rating] resumes...};
-        #delay 10 {..};
-    };
-};
-
-
-
-#alias {+%1} {
-    #NOP -- This assumes your 3k location and the map location are in sync;
-    
-    #var bot[alias] %1;
-
-    #loop 1 &botlist_alias[] index {
-        #if {"${bot[alias]}" == "$botlist_alias[$index]"} {
-            #var bot[loop] $botlist_loop[$index];
-            #var bot[playercheck] $botlist_playercheck[$index];
-            #var bot[start_vnum] $botlist_start_vnum[$index];
-            #var bot[file] $botlist_file[$index];
-            #map run $bot[start_vnum];
-        };
-    };
-    
-    #delay 4 {
-        #read common/bot/bots/$bot[file].tin;
-        update_xp start;
-        .pre_bot_check;
-        ..;
-    };
-};
-
-
-#ALIAS {-%1} {
-    #var bot[alias] %1;
-
-    #macro {1} {
-        #map run $bot[start_vnum];
-        #delay 2 {
-            #read common/bot/bots/$bot[file].tin;
-            update_xp start;
-            .pre_bot_check;
-            ..;
-        };
-        #unmacro {1};
-        #unmacro {2};
-        #unmacro {3};
-    };
-
-    #macro {2} {
-        #map goto $bot[start_vnum];
-        #delay .5 {
-            #read common/bot/bots/$bot[file].tin;
-            update_xp start;
-            .pre_bot_check;
-            ..;
-        };
-        #unmacro {1};
-        #unmacro {2};
-        #unmacro {3};
-    };
-
-    #macro {3} {
-        #read common/bot/bots/%1.tin;
-        update_xp start;
-        .pre_bot_check;
-        ..;
-        #unmacro {1};
-        #unmacro {2};
-        #unmacro {3};
-    };
-
-    #NOP -- Get the bot info from the list and verify if you're in the correct room to start the bot;
-    #map get roomvnum curvnum;
-
-    #loop 1 &botlist_alias[] index {
-        #if {"${bot[alias]}" == "$botlist_alias[$index]"} {
-            #var bot[loop] $botlist_loop[$index];
-            #var bot[playercheck] $botlist_playercheck[$index];
-            #var bot[start_vnum] $botlist_start_vnum[$index];
-            #var bot[file] $botlist_file[$index];
-        };
-    };
-
-    #delay .2 {#if {$curvnum == $bot[start_vnum]} {
-        #read common/bot/bots/$bot[file].tin;
-        update_xp start;
-        .pre_bot_check;
-        ..;
-        #unmacro {1};
-        #unmacro {2};
-        #unmacro {3};
-    } {
-        #if $cycle {
-            #map run $bot[start_vnum];
-            #delay 2 {
-                #read common/bot/bots/$bot[file].tin;
-                update_xp start;
-                .pre_bot_check;
-                ..;
-            };
-        } {
-            #echo {<dfa>--- YOU ARE NOT IN THE CORRECT START ROOM ---<088>};
-            #echo {<dfa>   Press (1) If you are not in the correct room, and would like to run there.<088>};
-            #echo {<dfa>   Press (2) If you are in the correct room, but the map needs to be relocated.<088>};
-            #echo {<dfa>   Press (3) To STFU and run the bot.<088>};
-            #echo {<dfa>--- These options expire in 5 seconds ---<088>};
-        };
-    };
-
-    #delay 5 {
-        #unmacro {1};
-        #unmacro {2};
-        #unmacro {3};
-    };};
-};
-
-#alias format_botlist {
-    #format {bot_name} {%-25s} {%1};
-    #format {bot_desc} {%-30s} {%2};
-    #echo {$bot_name $bot_desc};
-};
-
-#alias botlist {
-    #var tempflag 0;
-    #var number &botlist_alias[];
-    #echo {<ccf>  -------     CURRENT BOTS ($number)    -------    <088>  };
-    #echo {<ccf>  ---------------------------------------    <088>  };
-    #echo {<ccf>  <faa>-alias <fff>to load a bot with options <088>  };
-    #echo {<ccf> <faa>+alias <fff>to auto run to start & begin bot <088>};
-    #echo {<ccf>  ---------------------------------------    <088>  };
-    #echo {<ccf>     Alias                Description        <088>  };
-
-    #list tmpList copy botlist_alias;
-    #list tmpList sort;
-
-    #loop 1 &tmpList[] tmpItem {
-        #var tmpIndex 0;
-        #list botlist_alias find {$tmpList[$tmpItem]} tmpIndex;
-        format_botlist {     $tmpList[$tmpItem]} {$botlist_desc[$tmpIndex]};
-    };
-
-    #unvar tmpList;
-    #unvar tmpitem;
-    #unvar tmpIndex;
-};
-
-#alias _area_bots {
-	#local tmpItem {};
-    #local tmpArea {};
-	#loop 1 &botlist_start_vnum[] tmpItem {
-		#var tmpArea {};
-		#map at $botlist_start_vnum[$tmpItem] {#map get roomarea tmpArea};
-		#list botlist_area add {$tmpArea};
-	};
-};
-
-#NOP -- This alias shows the available bots based on the area you're in;
-#alias .area_bots {
-    #if {"$area" == ""} {#NOP} {
-        #if {"${botlist_area}" === ""} {
-            #echo {Bot Areas not populated...repopulating list};
-            _area_bots
-        } {
-            #list tmpKeys clear;
-            #loop 1 &botlist_area[] tmpItem {
-                #if {"$botlist_area[$tmpItem]" == "$area"} {
-                    #list tmpKeys add $tmpItem;
-                };
-            };
-            #if {"${tmpKeys}" === ""} {#NOP} {
-                #if {&tmpKeys[] > 0} {
-                    #echo {   <cfc>Bots in $area include:<088>};
-                    #loop 1 &tmpKeys[] tmpItem {
-                        format_botlist {     $botlist_alias[$tmpKeys[$tmpItem]]} {$botlist_desc[$tmpKeys[$tmpItem]]};
-                    };
-                    #echo {};
-                };
-            };
-            #unvar botlist_tmp;
-            #unvar tmpItem;
-        };
-    };
-};
-
-#list botlist_file clear;
-#list botlist_alias clear;
-#list botlist_desc clear;
-#list botlist_start_vnum clear;
-#list botlist_loop clear;
-#list botlist_playercheck clear;
-#list botlist_tags clear;
-#list botlist_area clear;
-
-
-#alias .add_bot {
-    #format tmpFile {%p} {%1};
-    #format tmpAlias {%p} {%2};
-    #format tmpDesc {%p} {%3};
-    #format tmpStartVnum {%p} {%4};
-    #format tmpLoop {%p} {%5};
-    #format tmpPlayerCheck {%p} {%6};
-    #format tmpTags {%p} {%7};
-
-    #list botlist_file add {$tmpFile};
-    #list botlist_alias add {$tmpAlias};
-    #list botlist_desc add {$tmpDesc};
-    #list botlist_start_vnum add {$tmpStartVnum};
-    #list botlist_loop add {$tmpLoop};
-    #list botlist_playercheck add {$tmpPlayerCheck};
-    #list botlist_tags add {$tmpTags};
-};
 
 
 #NOP -------------------------- Chaos Steppers ----------------------------------;
@@ -230,8 +10,10 @@
 .add_bot {android} {android} {Androids} {5223} {0} {0} {chaos, dungeon};
 .add_bot {mahjong} {mahjong} {Mahjong} {1900} {0} {0} {chaos, dungeon};
 .add_bot {mahjong-easy} {mahjong-easy} {Mahjong: Just E/B Mobs} {1900} {0} {0} {chaos, dungeon};
+.add_bot {lucky-charms} {lucky-charms} {Forest of Charms: Lucky's 8 charms for a bracelet} {53483} {0} {1} {chaos};
 .add_bot {treehouse} {treehouse} {Treehouse - All Mobs} {25462} {0} {0} {chaos, dungeon};
 .add_bot {treehouse-easy} {treehouse-easy} {Treehouse - Only Smaller Mobs} {25462} {0} {0} {chaos, dungeon};
+.add_bot {deathtaco} {deathtaco} {Death Taco} {6508} {0} {0} {chaos, dungeon};
 .add_bot {treehouse-blue} {treehouse-blue} {Treehouse - Make Blue Ring (SP regen)} {25462} {0} {0} {chaos, dungeon};
 .add_bot {treehouse-red} {treehouse-red} {Treehouse - Make Red Ring (HP regen)} {25462} {0} {0} {chaos, dungeon};
 .add_bot {treehouse-green} {treehouse-green} {Treehouse - Make Green Ring (AC)} {25462} {0} {0} {chaos, dungeon};
@@ -242,7 +24,7 @@
 .add_bot {hoteltrans} {hoteltrans} {Hotel Transylvania} {1850} {0} {0} {chaos, dungeon};
 .add_bot {hoteltrans2} {hoteltrans2} {Hotel Transylvania - Basement} {26417} {0} {0} {chaos, dungeon};
 .add_bot {hoteltrans3} {hoteltrans3} {Hotel Transylvania - Vamps + Zombies} {1850} {0} {0} {chaos, dungeon};
-.add_bot {angels} {angels} {Tree of Life} {24584} {0} {0} {chaos};
+.add_bot {angels} {angels} {Tree of Life} {24584} {0} {1} {chaos};
 .add_bot {angels} {angels2} {Tree of Life v2.0} {24606} {0} {0} {chaos};
 .add_bot {dundee8} {dundee8} {Dundee Swamps: Swamp Level 8} {10446} {1} {1} {chaos};
 .add_bot {dundee63} {dundee63} {Dundee Swamps: Swamp Levels 6 -> 3} {3486} {1} {1} {chaos};
@@ -267,9 +49,9 @@
 .add_bot {dundee18} {dundee18} {Dundee Swamps: Swamp Levels 1 -> 8} {3115} {1} {1} {chaos};
 .add_bot {colors} {colors} {NOC 2.0 - All Mobs (except Resilient/Snare)} {16530} {1} {1} {chaos};
 .add_bot {colors_all} {colors-all} {NOC 2.0 - All Mobs} {16530} {1} {1} {chaos};
-.add_bot {colors-most} {colors-most} {NOC 2.0 - All mobs except Impediment} {16530} {1} {1} {chaos};
 .add_bot {colors_high} {colors-high} {NOC 2.0 - High Value Targets} {16530} {1} {1} {chaos};
 .add_bot {colors_safe} {colors-safe} {NOC 2.0 - Safe Mode / No hitarounds} {16530} {1} {1} {chaos};
+.add_bot {seal} {seal} {Mystic Seal: Full sweep from the Strange Tunnel} {31754} {0} {1};
 .add_bot {sewers} {sewers} {Chaos Sewers} {18906} {1} {1} {chaos};
 .add_bot {simpsons-plant} {simpsons-plant} {Simpsons Power Plant} {8227} {0} {1} {chaos};
 .add_bot {simpsons-plant-short} {simpsons-plant-short} {Simpsons Power Plant: Monkey Start} {17464} {0} {1} {chaos};
@@ -278,7 +60,48 @@
 .add_bot {carebears_all} {carebears-all} {Carebears - all mobs} {36038} {1} {0} {chaos, dungeon};
 .add_bot {alphabet} {alphabet} {Alphabet} {2005} {0} {0} {chaos, dungeon};
 .add_bot {hippies} {hippies} {Hippie Commune: Hippies} {1167} {1} {1} {chaos};
-.add_bot {smurfs} {smurfs} {Smurfland: Smurfs} {7673} {1} {0} {chaos};
+.add_bot {smurfs} {smurfs} {Smurfland} {7673} {1} {0} {chaos, dungeon};
+.add_bot {smurfcastle} {smurfcastle} {Smurfland: Castle} {7738} {1} {0} {chaos, dungeon};
+.add_bot {bigredshoe} {bigredshoe} {Big Red Shoe} {42112} {1} {1} {chaos};
+.add_bot {fragglerock} {fragglerock} {Fraggle Rock} {41116} {1} {1} {chaos};
+.add_bot {antietam} {antietam} {Antietam Battlefield} {45425} {1} {1} {chaos};
+.add_bot {rotc} {rotc} {ROTC (Warning: mobs steal items)} {19539} {1} {1} {chaos};
+.add_bot {devourercavern} {devourercavern} {Devourer Cavern} {1634} {1} {1} {fantasy};
+.add_bot {hockeyarena} {hockeyarena} {Hockey Arena} {41348} {1} {1} {chaos};
+.add_bot {uedinstallation} {uedinstallation} {UED Installation} {577} {1} {1} {science};
+.add_bot {elementalplanes} {elementalplanes} {Elemental Planes} {1549} {1} {1} {fantasy};
+.add_bot {contention} {contention} {Contention Training Grounds} {900} {1} {1} {science};
+.add_bot {warhammer} {warhammer} {Warhammer 40,000} {42522} {1} {1} {science};
+.add_bot {icefishing} {icefishing} {Ice Fishing} {7014} {1} {1} {chaos};
+.add_bot {templeofsyrinx} {templeofsyrinx} {Temple of Syrinx} {15137} {1} {1} {science};
+.add_bot {calvinandhobbes} {calvinandhobbes} {Calvin and Hobbes} {23800} {1} {1} {chaos};
+.add_bot {hauntedhouse} {hauntedhouse} {Haunted House} {40887} {1} {1} {chaos};
+.add_bot {illuminatipyramid} {illuminatipyramid} {Illuminati Pyramid} {44672} {1} {1} {chaos};
+.add_bot {lastchancetruckstop} {lastchancetruckstop} {Last Chance Truck Stop} {32419} {1} {1} {science};
+.add_bot {ruinsofanoldcity} {ruinsofanoldcity} {Ruins of an Old City} {14089} {1} {1} {fantasy};
+.add_bot {sarkathkhan} {sarkathkhan} {Sarkath Khan} {23386} {1} {1} {fantasy};
+.add_bot {hut} {hut} {Hut} {30477} {1} {1} {fantasy};
+.add_bot {gremlins} {gremlins} {Gremlins} {22374} {1} {1} {chaos};
+.add_bot {smileyland} {smileyland} {Smileyland} {22335} {1} {1} {chaos};
+.add_bot {magicfungus} {magicfungus} {The Magic Fungus} {52996} {1} {1} {chaos};
+.add_bot {karakshut} {karakshut} {Karak's Hut} {19828} {1} {1} {fantasy};
+.add_bot {richmansion} {richmansion} {Rich Mansion} {44553} {1} {1} {fantasy};
+.add_bot {hiddencrevice} {hiddencrevice} {A Hidden Crevice} {36217} {1} {1} {fantasy};
+.add_bot {deadoralive3} {deadoralive3} {Dead or Alive 3} {34798} {1} {1} {chaos};
+.add_bot {gamershouse} {gamershouse} {Gamer's House} {19706} {1} {1} {chaos};
+.add_bot {alphateam} {alphateam} {Alien/Alpha 1.0} {34610} {1} {1} {science};
+.add_bot {alphateam2} {alphateam2} {Alpha Team and Alien Ship 2.0} {7762} {1} {1} {science};
+.add_bot {witchcoven} {witchcoven} {Witch Coven} {14028} {1} {1} {fantasy};
+.add_bot {burdoggorge} {burdoggorge} {Burdog Gorge} {22734} {1} {1} {chaos};
+.add_bot {unicorns} {unicorns} {Forest of Unicorns} {43474} {1} {1} {fantasy};
+.add_bot {chaosmall} {chaosmall} {Chaos Mall} {17646} {1} {1} {chaos};
+.add_bot {otyughcave} {otyughcave} {Otyugh Cave} {19959} {0} {1} {chaos};
+.add_bot {rlyeh} {rlyeh} {R'lyeh} {19981} {0} {1} {chaos};
+.add_bot {ultimatetournament} {ultimatetournament} {Ultimate Tournament} {26681} {1} {1} {chaos};
+.add_bot {abandonedbuilding} {abandonedbuilding} {Abandoned Building} {16187} {1} {1} {science};
+.add_bot {mountknivur} {mountknivur} {Mount Knivur} {1498} {1} {1} {fantasy};
+.add_bot {mountknivurexpansion} {mountknivurexpansion} {Mount Knivur Expansion} {30573} {1} {1} {fantasy};
+.add_bot {banditcamp} {banditcamp} {Bandit Camp} {1428} {1} {1} {science};
 .add_bot {chinchillas} {chin1} {Chinchilla Farm v1.0} {19596} {1} {1} {chaos};
 .add_bot {chinchillas} {chin2} {Chinchilla Farm v2.0} {19635} {1} {1} {chaos};
 .add_bot {stonemaze} {stonemaze} {Stonemaze Pass: Chaos Entrance} {53514} {1} {1} {chaos};
@@ -286,45 +109,195 @@
 .add_bot {land} {land2} {The Land 2} {3737} {1} {1} {chaos};
 .add_bot {checkers} {checkers} {Chinese Checkers} {21982} {0} {1} {chaos};
 .add_bot {summerset} {summerset} {Summerset Warrens} {41906} {1} {1} {chaos};
-.add_bot {summerset2} {summerset2} {Summerset Warrens 2.0} {50193} {0} {1} {chaos, dungeon};
+.add_bot {summerset2} {summerset2} {Summerset Warrens 2.0} {50193} {0} {0} {chaos, dungeon};
 .add_bot {witchhat} {witchhat} {Witch's Hat} {44364} {1} {1} {chaos};
-.add_bot {pande2} {pande2} {Pandemonium 2} {49569} {0} {1} {chaos};
+.add_bot {monkeytown} {monkeytown} {Monkeytown!} {42253} {0} {1} {chaos};
+.add_bot {spookypines} {spookypines} {Spooky Pines} {42196} {1} {1} {chaos};
+.add_bot {panda1} {panda1} {Pandaemonium 1.0} {29851} {0} {1} {chaos};
+.add_bot {panda2} {panda2} {Pandaemonium 2.0} {49569} {0} {1} {chaos};
 .add_bot {anchorman} {anchorman} {Anchorman (skips Ron)} {4206} {1} {0} {chaos, dungeon};
 .add_bot {observatory} {observatory} {Carina's Observatory} {201} {1} {1} {chaos};
 .add_bot {cowville} {cowville} {Cowville} {30654} {1} {1} {chaos};
+.add_bot {cowville-arena} {cowville-arena} {Cowville Arena} {53020} {0} {1};
+.add_bot {hyperfunk} {hyperfunk} {Hyperfunkzone} {22122} {1} {1} {chaos};
 .add_bot {hyperfunk2} {hyperfunk2} {Hyperfunk 2.0} {22171} {1} {1} {chaos};
 .add_bot {mtg} {mtg} {Magic: The Gathering} {23611} {1} {1} {chaos};
+.add_bot {dbz} {dbz} {Dragonball Z} {28835} {1} {1} {chaos};
 .add_bot {dexter_lab} {dexter_lab} {Dexter's Laboratory} {29055} {1} {1} {chaos};
+.add_bot {halo} {halo} {Halo} {21481} {0} {0} {chaos};
+.add_bot {halo-belt} {halo-belt} {Halo: shield belt quest (scalpel, elite, Sandino, Keyes)} {21481} {0} {0} {chaos};
+.add_bot {humpty} {humpty} {Humpty Dumpty} {30647} {1} {1} {chaos};
+.add_bot {truck} {truck} {Good Humor Truck: Ice Cream Freezers (start inside, see findtruck)} {25241} {1} {1} {chaos};
+.add_bot {puppies} {puppies} {Puppy Mill} {7330} {0} {0} {chaos};
+.add_bot {groceries} {groceries} {Grocery Store} {302} {1} {1} {chaos};
+.add_bot {archon} {archon} {Archon (above the Chessboard)} {1273} {1} {1} {chaos};
+.add_bot {arcanarton} {arcanarton} {Arcanarton} {25885} {1} {1} {fantasy};
+.add_bot {dreamville} {dreamville} {Dreamville} {37093} {0} {1} {fantasy};
+.add_bot {desertpalace} {desertpalace} {Desert Palace} {36613} {1} {1} {fantasy};
+.add_bot {deserttomb} {deserttomb} {Desert Tomb} {27175} {1} {1} {fantasy};
+.add_bot {nomadcamp} {nomadcamp} {Nomad Camp} {14111} {1} {1} {fantasy};
+.add_bot {alagonshill} {alagonshill} {Alagon's Hill} {8979} {1} {1} {fantasy};
+.add_bot {javelinstower} {javelinstower} {Javelin's Tower} {25581} {1} {1} {fantasy};
+.add_bot {overlands} {overlands} {The Overlands} {24444} {1} {1} {fantasy};
+.add_bot {freezer} {freezer} {Da Freezer! (inside the Wandering Refrigerator)} {47294} {1} {1} {chaos};
+.add_bot {forestofwolves} {forestofwolves} {Forest of Wolves: small wolves, squirrels, chipmunks and a lumberjack} {219} {1} {1} {chaos};
+.add_bot {aquarium} {aquarium} {Aquarium: fish, eels, dolphins and sharks (takes the SCUBA gear behind the thermometer to swim down, one per reset)} {22574} {1} {1} {chaos};
+.add_bot {physicslab} {physicslab} {Physics Lab: the molecule in the accelerator and every particle it breaks into, then frees Dr. Cho} {6522} {1} {1} {chaos};
+.add_bot {bedroom} {bedroom} {A Gigantic Bedroom: centipedes} {19241} {1} {1} {chaos};
+.add_bot {museum} {museum} {Chaos Museum: the wheel of death rooms} {19263} {1} {1} {chaos};
+.add_bot {electriccave} {electriccave} {Electric Cave: Shindrak the Barbarian} {18881} {1} {1} {chaos};
+
 
 #NOP -------------------------- Fantasy Steppers ----------------------------------;
 
 .add_bot {abyss} {abyss} {The Abyss} {26522} {0} {1};
+.add_bot {rastafan_hell} {hell} {Rastafan Hell: Swirling Mists, every cube room then the mountain} {10377} {0} {1} {fantasy};
+.add_bot {rastafan_hell2} {hell2} {Rastafan Hell: clears the Swirling Mists, then walks out to the Portal of Evil} {10377} {0} {1} {fantasy};
+.add_bot {isleofbones} {isleofbones} {Isle of Bones: skeletal guards in the caves} {36629} {1} {1} {fantasy};
+.add_bot {kellen} {kellen} {Kellen Mausoleum: Crimson Edge scouts and thieves} {6728} {1} {1} {fantasy};
+.add_bot {windmill} {windmill} {Aruwin's Windmill: the millers} {29541} {1} {1} {fantasy};
+.add_bot {balur} {balur} {Balur's Cave: the ghost of Balur} {36516} {1} {1} {fantasy};
+.add_bot {darklyndpark} {darklyndpark} {Darklynd Park: dogs, dog packs and feral cats (the dogs hunt you)} {4022} {1} {1} {fantasy};
+.add_bot {menhirs} {menhirs} {Menhirs: the Celtic and Nemed woods, the tor and the stone circle (kills the dark clerics that block the way)} {25425} {1} {1} {fantasy};
+.add_bot {jaffa} {jaffa} {Jaffa's Lair} {23987} {1} {1} {fantasy};
+.add_bot {auntmay} {auntmay} {Aunt May's Cottage} {30249} {1} {1} {fantasy};
+.add_bot {aviary} {aviary} {Askar's Aviary} {24467} {1} {1} {fantasy};
+.add_bot {blingdenwood} {blingdenwood} {Blingdenwood Village} {19805} {1} {1} {fantasy};
+.add_bot {crydee} {crydee} {Crydee} {6528} {1} {1} {chaos};
+.add_bot {toddlerhouse} {toddlerhouse} {Toddler House} {22475} {1} {1} {chaos};
+.add_bot {usedcarlot} {usedcarlot} {Used Car Lot} {41170} {1} {1} {chaos};
+.add_bot {daylnsmind} {daylnsmind} {Dayln's Mind} {41542} {0} {1} {chaos};
+.add_bot {tencommandments} {tencommandments} {The Ten Commandments} {22632} {1} {1} {chaos};
+.add_bot {spectralwarehouse} {spectralwarehouse} {A Spectral Warehouse} {35008} {1} {1} {chaos};
+.add_bot {simpsons} {simpsons} {The Simpsons} {8419} {1} {1} {chaos};
+.add_bot {simpsons2} {simpsons2} {Simpsons 2.0} {8227} {1} {1} {chaos};
+.add_bot {kyoto} {kyoto} {Kyoto} {25904} {1} {1} {chaos};
+.add_bot {darkmoore} {darkmoore} {Darkmoore} {19673} {1} {1} {chaos};
+.add_bot {darkmoore-midian} {darkmoore-midian} {Darkmoore: Midian} {21266} {1} {1} {chaos};
+.add_bot {abbey} {abbey} {Abbey} {4335} {1} {1} {fantasy};
+.add_bot {chaoscandystore} {chaoscandystore} {Chaos Candy Store} {33983} {1} {1} {chaos};
+.add_bot {leprechaunvillage} {leprechaunvillage} {Leprechaun Village} {297} {1} {1} {chaos};
+.add_bot {ruinedbunker} {ruinedbunker} {Ruined Bunker} {502} {1} {1} {science};
+.add_bot {symbearncrypt} {symbearncrypt} {Symbearn Crypt} {48496} {1} {1} {fantasy};
+.add_bot {tombofkingalaren} {tombofkingalaren} {Tomb of King Alaren} {25293} {1} {1} {fantasy};
+.add_bot {newaroviangraveyard} {newaroviangraveyard} {New Arovian Graveyard} {24460} {1} {1} {fantasy};
+.add_bot {aidenscrypt} {aidenscrypt} {Aiden's Crypt} {4482} {1} {1} {fantasy};
+.add_bot {codenamekodiak} {codenamekodiak} {Codename: Kodiak} {29418} {1} {1} {science};
+.add_bot {gnolloutpost} {gnolloutpost} {Gnoll Outpost} {25737} {1} {1} {fantasy};
+.add_bot {fidohell} {fidohell} {Fidohell} {18663} {1} {1} {chaos};
+.add_bot {grandsummoner} {grandsummoner} {Tower of the Grand Summoner} {20195} {1} {1} {fantasy};
+.add_bot {mysticforest} {mysticforest} {Mystic Forest} {19676} {1} {1} {chaos};
+.add_bot {frostgiantlair} {frostgiantlair} {Frost Giant Lair} {1779} {1} {1} {fantasy};
+.add_bot {colosseum} {colosseum} {Colosseum} {25837} {1} {1} {fantasy};
+.add_bot {hellpit} {hellpit} {Hellpit} {29858} {1} {1} {chaos};
+.add_bot {bombshelter} {bombshelter} {Bomb Shelter} {14334} {1} {1} {science};
+.add_bot {towerofpaktor} {towerofpaktor} {Tower of Pak-Tor} {8495} {1} {1} {fantasy};
+.add_bot {chicagozoo} {chicagozoo} {Chicago Zoo} {22593} {1} {1} {chaos};
+.add_bot {oldwomanintheshoe} {oldwomanintheshoe} {Old Woman in the Shoe} {30645} {1} {1} {chaos};
+.add_bot {ladder} {ladder} {Ladder} {34219} {1} {1} {chaos};
+.add_bot {libraryofelandra} {libraryofelandra} {The Library of Elandra} {14026} {1} {1} {fantasy};
+.add_bot {clearfallsvalley} {clearfallsvalley} {Clear Falls Valley} {20182} {1} {1} {fantasy};
+.add_bot {dansgarage} {dansgarage} {Dan's Garage} {434} {1} {1} {science};
+.add_bot {moseisleycantina} {moseisleycantina} {Mos Eisley Cantina} {29130} {1} {1} {science};
+.add_bot {quiethenge} {quiethenge} {A Quiet Henge} {37390} {1} {1} {fantasy};
+.add_bot {disneyworld} {disneyworld} {Disney World (Warning: mobs steal items)} {41402} {1} {1} {chaos};
+.add_bot {epcot} {epcot} {Epcot} {41453} {1} {1} {chaos};
+.add_bot {ralintarostower} {ralintarostower} {Ralintaro's Tower} {46524} {1} {1} {fantasy};
+.add_bot {nomads} {nomads} {Desert Nomad Village: nomads, shepherds, goats, Artin and Said} {27143} {1} {1} {fantasy};
+.add_bot {guilesforest} {guilesforest} {Guiles Forest: orcish guards} {1671} {1} {1} {fantasy};
+.add_bot {hobgoblin} {hobgoblin} {Hobgoblin Cave: hobgoblins and their mage} {25755} {1} {1} {fantasy};
+.add_bot {shadowtree} {shadowtree} {Shadow Tree: the black mass} {37194} {1} {1} {fantasy};
+.add_bot {seacave} {seacave} {Seacave} {14103} {1} {1} {fantasy};
+.add_bot {alizarian} {alizarian} {Alizarian Forest (need to slow to start)} {23545} {1} {1};
 .add_bot {catacombs} {catacombs} {Catacombs} {7996} {1} {1};
 .add_bot {catacombs} {catacombs2} {Catacombs v2.0} {20967} {1} {1};
 .add_bot {catacombs-easy} {catacombs2-easy} {Catacombs v2.0 - No Duke/Runner} {20967} {1} {1};
 .add_bot {pol} {pol} {Portal of Life} {6746} {1} {1};
 .add_bot {pol} {pol2} {Portal of Life v2.0} {6747} {1} {1};
 .add_bot {pol} {pol3} {Portal of Life v3.0} {6748} {1} {1};
-.add_bot {rimalkins} {rimalkins} {Rimalkins} {1601} {0} {0};
+.add_bot {rimalkins} {rimalkins} {Rimalkins Cave 2.0} {1601} {0} {0};
+.add_bot {lairofthematriarch} {lairofthematriarch} {Lair of the Matriarch} {37100} {1} {1} {fantasy};
+.add_bot {theatreofsouls} {theatreofsouls} {Theatre of Souls} {4590} {1} {1} {fantasy};
+.add_bot {trollalliance} {trollalliance} {Troll Alliance} {37114} {1} {1} {fantasy};
+.add_bot {erah} {erah} {The Village of Erah} {27689} {1} {1} {fantasy};
+.add_bot {templeofalythra} {templeofalythra} {Temple of Alythra} {30397} {1} {1} {fantasy};
+.add_bot {dogpound} {dogpound} {Dog Pound} {22220} {1} {1} {chaos};
+.add_bot {isleofao} {isleofao} {Isle of Ao} {15463} {1} {1} {fantasy};
+.add_bot {dragonlabyrinth} {dragonlabyrinth} {Dragon Labyrinth} {15494} {1} {1} {fantasy};
+.add_bot {barbarianplains} {barbarianplains} {The Barbarian Plains} {20202} {1} {1} {fantasy};
+.add_bot {dragonrealms} {dragonrealms} {Neutral Dragon Realms} {6281} {1} {1};
+.add_bot {drowkingdom} {drowkingdom} {The Drow Kingdom of fe dar Shad} {4852} {1} {1};
+.add_bot {drowmaze} {drowmaze} {The Drow Kingdom of fe dar Shad (maze)} {4954} {1} {1};
+.add_bot {rabbitfields} {rabbitfields} {Rabbit Fields} {4844} {1} {1};
+.add_bot {cae} {cae} {Rabbit Fields: Cae (rabbits, King, Ganderei Cae)} {6251} {1} {1};
 .add_bot {kayos} {kayos} {Kayos Wars} {10279} {1} {0};
-.add_bot {zelligars} {zelligars} {Zelligars Castle} {6558} {0} {0};
+.add_bot {zelligars} {zelligars} {Zelligar's Castle} {6558} {0} {0} {fantasy, dungeon};
+.add_bot {zelligars-golems} {zelligars-golems} {Zelligar's Castle golems} {6558} {0} {0} {fantasy, dungeon};
+.add_bot {zelligars-headband} {zelligars-headband} {Zelligar's Castle headband} {6558} {0} {0} {fantasy, dungeon};
 .add_bot {crystals1} {crystals1} {Crystals Level 1} {10812} {1} {1};
 .add_bot {crystals4} {crystals4} {Crystals Level 4} {11643} {1} {1};
 .add_bot {icyblue} {icyblue} {Icy Blue} {23844} {0} {0};
-.add_bot {knights} {knights} {Knights of Erah Training} {28795} {0} {0};
+.add_bot {knights} {knights} {Knight Training Arena} {28795} {0} {0};
 .add_bot {banshees} {banshees} {Banshee's Lair: Levels 1-4} {27705} {1} {0};
 .add_bot {banshees12} {banshees12} {Banshee's Lair: Levels 1-2} {27705} {1} {0};
+.add_bot {banshees2} {banshees2} {Banshee's Lair: Level 2} {27713} {1} {0};
 .add_bot {banshees13} {banshees13} {Banshee's Lair: Levels 1-3} {27705} {1} {0};
-.add_bot {banshees3} {banshees3} {Banshee's Lair: Level 3} {51379} {1} {0};
+.add_bot {banshees3} {banshees3} {Banshee's Lair: Level 3} {53230} {1} {0};
 .add_bot {wsea-slum} {wsea-slum} {Westersea: Slum Cleanup} {4757} {1} {1};
 .add_bot {wsea-sewer} {wsea-sewer} {Westersea: Sewer Cleanup} {4757} {1} {1};
+.add_bot {wsea-reports} {wsea-reports} {Westersea: Grab Guard Reports (walls)} {6016} {0} {1};
 .add_bot {encampment} {encampment} {Encampment: Battlefield} {4811} {1} {1};
 .add_bot {longshadow} {longshadow} {Longshadow: Orcs + Elves} {9019} {1} {1};
 .add_bot {longshadow-elf} {longshadow-elf} {Longshadow: Elves} {9019} {1} {1};
 .add_bot {serinth-castle} {serinth-castle} {Serinth: Keyloncia Castle} {28110} {1} {1};
 .add_bot {serinth-castle-easy} {serinth-castle-easy} {Serinth: Keyloncia Castle - No Salinsha} {28110} {1} {1};
 .add_bot {serinth-wex} {serinth-wex} {Serinth: Wexsmuk - No Poritha} {28213} {1} {1};
+.add_bot {serinth1} {serinth} {Serinth 1.0: every mob, the main land, Sopem, Devil's Isle and Dragon Isle (Warning: mobs steal items)} {16722} {1} {1};
+.add_bot {serinth2} {serinth2} {Serinth 2.0: every room and every mob, bosses too, from the tear and back (Warning: mobs steal items)} {27784} {1} {1} {fantasy};
+.add_bot {lucanus} {lucanus} {Serinth 2.0: the 11 Lucanus pieces, only their bosses (luc shows them), from anywhere (Warning: mobs steal items)} {27784} {1} {1} {fantasy};
+.add_bot {rilians} {rilians} {Rilian's Alchemy Academy} {15580} {1} {1} {fantasy};
+.add_bot {azralstower} {azralstower} {Azral's Tower} {4242} {1} {1} {fantasy};
+.add_bot {crystaltunnel} {crystaltunnel} {Crystal Tunnel} {10578} {1} {1} {fantasy};
+.add_bot {blackpyramid} {blackpyramid} {Black Pyramid} {1784} {1} {1} {fantasy};
+.add_bot {bigtop} {bigtop} {Billy Bob's Big Top Circus} {7398} {1} {1} {chaos};
+.add_bot {jagsbar} {jagsbar} {Jag's Bar} {17771} {1} {1} {chaos};
+.add_bot {seinfeldstudioset} {seinfeldstudioset} {Seinfeld Studio Set} {24391} {1} {1} {chaos};
+.add_bot {greatwellofcrenda} {greatwellofcrenda} {Great Well of Crenda} {24559} {1} {1} {fantasy};
+.add_bot {valleyofthetribes} {valleyofthetribes} {Valley of the Tribes} {952} {1} {1} {science};
+.add_bot {dune} {dune} {Dune} {29157} {1} {1} {science};
+.add_bot {lookingglassland} {lookingglassland} {Looking-Glass Land} {17507} {1} {1} {chaos};
+.add_bot {gamalisland} {gamalisland} {Gamal Island} {44724} {1} {1} {fantasy};
+.add_bot {oasisinthebadlands} {oasisinthebadlands} {Oasis in the Badlands} {3544} {1} {1} {science};
+.add_bot {xanthswamp} {xanthswamp} {Xanth Swamp} {19540} {1} {1} {chaos};
+.add_bot {dunecave} {dunecave} {Dune Cave} {26776} {1} {1} {fantasy};
+.add_bot {sandpit} {sandpit} {Sand Pit} {14073} {1} {1} {fantasy};
+.add_bot {taslen} {taslen} {Taslen} {26740} {1} {1} {fantasy};
+.add_bot {pirateship} {pirateship} {Pirate Ship} {23956} {1} {1} {fantasy};
+.add_bot {askarsmanor} {askarsmanor} {Askar's Manor (Warning: mobs steal items)} {24462} {1} {1} {fantasy};
+.add_bot {azziruthslair} {azziruthslair} {Azziruth's Lair} {36111} {1} {1} {fantasy};
+.add_bot {isleofvilanthia} {isleofvilanthia} {Isle of Vilanthia} {36408} {1} {1} {fantasy};
+.add_bot {necromancerslair} {necromancerslair} {Necromancer's Lair} {20194} {1} {1} {fantasy};
+.add_bot {towerofthemoon} {towerofthemoon} {Tower of the Moon} {20153} {1} {1} {fantasy};
+.add_bot {bukkentunnels} {bukkentunnels} {Bukken Tunnels} {25712} {1} {1} {fantasy};
+.add_bot {evilsquirreltree} {evilsquirreltree} {Evil Squirrel Tree} {44644} {1} {1} {chaos};
+.add_bot {cloudcity} {cloudcity} {Cloud City} {19595} {1} {1} {chaos};
+.add_bot {harpyforest} {harpyforest} {Harpy Forest} {10402} {1} {1} {fantasy};
+.add_bot {mantlecorps} {mantlecorps} {Mantle Corps} {2464} {1} {1} {science};
+.add_bot {houseoftrix} {houseoftrix} {House of Trix} {52970} {1} {1} {chaos};
+.add_bot {fortinthewoods} {fortinthewoods} {Fort in the Woods} {20061} {1} {1} {fantasy};
+.add_bot {mousetrailscottage} {mousetrailscottage} {Mouse Trails Cottage} {18138} {1} {1} {chaos};
+.add_bot {snowbeast} {snowbeast} {Snowbeast} {36122} {1} {1} {fantasy};
+.add_bot {snowbeastlair} {snowbeastlair} {Snowbeast Lair} {36107} {1} {1} {fantasy};
+.add_bot {megatokyo} {megatokyo} {Mega-Tokyo} {35784} {1} {1} {science};
+.add_bot {angelo} {angelo} {Angelo} {4715} {1} {1} {fantasy};
+.add_bot {angelo-elves} {angelo-elves} {Angelo: elves} {23163} {1} {1} {fantasy};
+.add_bot {angelo-caves} {angelo-caves} {Angelo: caves} {23263} {1} {1} {fantasy};
+.add_bot {angelo-forest} {angelo-forest} {Angelo: forest} {22945} {1} {1} {fantasy};
+.add_bot {mountperplexus} {mountperplexus} {Mount Perplexus} {35579} {1} {1} {fantasy};
+.add_bot {rednecktrailer} {rednecktrailer} {Redneck Trailer} {517} {1} {1} {science};
 .add_bot {heaven} {heaven} {Heaven} {21185} {1} {1};
+.add_bot {harfain} {harfain} {Harfain} {23305} {1} {1};
+.add_bot {borg} {borg} {Borg Cubes} {29250} {1} {1};
 .add_bot {murus2} {murus1} {Murus Faralain 1.0} {20345} {1} {1};
 .add_bot {murus2} {murus2} {Murus Faralain 2.0} {30808} {1} {1};
 .add_bot {crystals_all} {crystals-all} {Ant Hole: Crystals} {10812} {1} {1};
@@ -333,10 +306,17 @@
 .add_bot {pol_easy} {pol3-easy} {Portal of Life v3.0: No Guards} {6748} {1} {1};
 .add_bot {anthole} {ants} {Ant Hole} {12441} {1} {1};
 .add_bot {cubes} {cubes} {Westersea: Cubes & Jellies} {6176} {1} {1};
-.add_bot {big_pedes} {big_pedes} {Centipedes: BigPedes} {13636} {1} {1};
+.add_bot {jellies} {jellies} {Westersea: Jellies} {6176} {1} {1};
+.add_bot {pedes} {pedes} {Centipedes: the 12 primal centipedes, opens the way down to the swarms} {13208} {1} {1};
+.add_bot {big_pedes} {big_pedes} {Centipedes: BigPedes} {13634} {1} {1};
+.add_bot {swarms} {swarms} {Centipedes: Swarms} {13208} {0} {1};
 .add_bot {czodiacs} {zodiacs} {Celestial Zodiacs: All targets (light)} {53582} {0} {0};
+.add_bot {czodiacs_noboss} {zodiacs-noboss} {Celestial Zodiacs: No Aeonos (light)} {53582} {0} {0};
 .add_bot {czodiacs2} {zodiacs2} {Celestial Zodiacs: All targets (shadows)} {53582} {0} {0};
-.add_bot {czodiacs-easy} {zodiacs-easy} {Celestial Zodiacs: Skip Souls & Colossus} {53582} {0} {0};
+.add_bot {czodiacs2_noboss} {zodiacs2-noboss} {Celestial Zodiacs: No Zephyrak (shadows)} {53582} {0} {0};
+.add_bot {czodiacs_spitering} {spitering} {Celestial Zodiacs: Gather Spite Ring and all 8 Stones (shadows) Requires Tattoo} {53582} {0} {0};
+.add_bot {czodiacs-easy} {zodiacs-easy} {Celestial Zodiacs: Skip Colossus, Souls until Aeonos (light)} {53582} {0} {0};
+.add_bot {czodiacs2-easy} {zodiacs2-easy} {Celestial Zodiacs: Skip Abomination, Souls until Zephyrak (shadows)} {53582} {0} {0};
 .add_bot {longshadow-orc} {longshadow-orc} {Longshadow: Orcs} {9019} {1} {1};
 .add_bot {derthalas} {derthalas} {Derthalas} {4690} {1} {1};
 .add_bot {derthalas-easy} {derthalas-easy} {Derthalas: No Vampires} {4690} {1} {1};
@@ -346,14 +326,42 @@
 .add_bot {fire-giants} {fire-giants} {Fire Giant Lair + Plane of Fire} {8965} {1} {1};
 .add_bot {larem-cemetery} {larem-cemetery} {Larem Cemetery} {30237} {1} {1};
 .add_bot {lost-woods} {lost-woods} {Lost Woods} {19854} {1} {1};
-.add_bot {wsea-box} {wsea-box} {Westersea: Iron Lockbox Hunter} {6016} {1} {0};
-.add_bot {orc-village} {orc-village} {Orc Village} {37296} {1} {0};
+.add_bot {wsea-box} {wsea-box} {Westersea: Iron Lockbox Hunter} {6016} {1} {1};
+.add_bot {orc_village} {orc-village} {Orc Village} {37296} {1} {1};
+.add_bot {xaxis} {xaxis} {Xaxis (Warning: mobs steal items)} {15859} {1} {1};
+.add_bot {tao} {tao} {Tao Te Cheng: All targets} {21400} {1} {0};
+.add_bot {treants} {treants} {Ravenloft: Treant Forest} {4439} {1} {1};
 
 
 #NOP -------------------------- Science Steppers ----------------------------------;
 
 .add_bot {aegis} {aegis} {Aegis Global: Lvls 1-6} {2476} {0} {0};
 .add_bot {aegis-gear} {aegis-gear} {Aegis Global: Fast run to get Shield/Body Armor} {2476} {0} {0};
+.add_bot {atlanta} {atlanta} {Atlanta} {1422} {1} {1} {science};
+.add_bot {dcmegatech} {dcmegatech} {D.C. Megatech: floor 50} {32684} {1} {1} {science};
+.add_bot {dcmegatech100} {dcmegatech100} {D.C. Megatech: floor 100} {32821} {1} {1} {science};
+.add_bot {dcmegatech150} {dcmegatech150} {D.C. Megatech: floor 150} {32943} {1} {1} {science};
+.add_bot {dcmegatech200} {dcmegatech200} {D.C. Megatech: floor 200} {33095} {1} {1} {science};
+.add_bot {dcmegatech250} {dcmegatech250} {D.C. Megatech: floor 250} {33214} {1} {1} {science};
+.add_bot {dcmegatech300} {dcmegatech300} {D.C. Megatech: floor 300} {33226} {1} {1} {science};
+.add_bot {dcmegatech-all} {dcmegatech-all} {D.C. Megatech: all floors} {1485} {0} {1} {science};
+.add_bot {dcmegatech20-50} {dcmegatech20-50} {D.C. Megatech 2.0: floor 50} {33333} {1} {1} {science};
+.add_bot {dcmegatech20-100} {dcmegatech20-100} {D.C. Megatech 2.0: floor 100} {33470} {1} {1} {science};
+.add_bot {dcmegatech20-150} {dcmegatech20-150} {D.C. Megatech 2.0: floor 150} {33592} {1} {1} {science};
+.add_bot {dcmegatech20-200} {dcmegatech20-200} {D.C. Megatech 2.0: floor 200} {33744} {1} {1} {science};
+.add_bot {dcmegatech20-250} {dcmegatech20-250} {D.C. Megatech 2.0: floor 250} {33863} {1} {1} {science};
+.add_bot {dcmegatech20-300} {dcmegatech20-300} {D.C. Megatech 2.0: floor 300} {33875} {1} {1} {science};
+.add_bot {dcmegatech20-all} {dcmegatech20-all} {D.C. Megatech 2.0: all floors} {16212} {0} {1} {science};
+.add_bot {merctraining} {merctraining} {Global Merc Training Theatre} {15144} {0} {1} {science};
+.add_bot {globalmercdetroit} {globalmercdetroit} {Global Merc, Detroit} {14951} {1} {1} {science};
+.add_bot {floridasinkhole} {floridasinkhole} {Florida Sinkhole} {701} {1} {1} {science};
+.add_bot {alienship} {alienship} {Alien Ship} {15211} {1} {1} {science};
+.add_bot {dukenukem} {dukenukem} {Duke Nukem} {24680} {1} {1} {science};
+.add_bot {kordmutual} {kordmutual} {Kord Mutual} {16127} {1} {1} {science};
+.add_bot {pittsburgh} {pittsburgh} {Pittsburgh} {2047} {1} {1} {science};
+.add_bot {lostsubmarine} {lostsubmarine} {Lost Submarine} {14235} {1} {1} {science};
+.add_bot {bunker} {bunker} {Military Bunker} {20076} {1} {1} {science};
+.add_bot {solchem} {solchem} {SolChem} {15372} {1} {1} {science};
 .add_bot {aegis-14} {aegis-14} {Aegis Global: Lvls 1-4} {2476} {0} {0};
 .add_bot {aegis-15} {aegis-15} {Aegis Global: Lvls 1-5} {2476} {0} {0};
 .add_bot {sectionz} {sectionz} {Section Z Long Path} {24787} {0} {0};
@@ -364,24 +372,153 @@
 .add_bot {whores} {whores} {Whorehouse} {2084} {1} {1};
 .add_bot {whores-easy} {whores-easy} {Whorehouse} {2084} {1} {1};
 .add_bot {starcraft2} {starcraft2} {Starcraft 2: Brood War (no zerglings)} {8208} {1} {1};
-.add_bot {inductor} {inductor} {Rejected Game: Inductor} {27662} {0} {0};
-.add_bot {crack} {crack} {Rejected Game: Crack} {27662} {0} {0};
+.add_bot {inductor} {inductor} {Rejected Game: Inductor} {27662} {0} {1};
+.add_bot {crack} {crack} {Rejected Game: Crack} {27662} {0} {1};
 .add_bot {aegis5-7} {aegis-5-7} {Aegis Global: Lvl 5-7} {2726} {0} {0};
 .add_bot {aegis7} {aegis-7} {Aegis Global: Lvl 7} {2476} {0} {0};
 .add_bot {troopers} {troopers} {Aegis Global: Lvl 7} {2951} {0} {0};
 .add_bot {aegis_all} {aegis-all} {Aegis Global: All Levels 1-7} {2476} {0} {0};
 .add_bot {bombfreaks} {bombfreaks} {Bombfreaks' Abbey} {32427} {1} {0};
+.add_bot {antimammonist} {antimammonist} {Antimammonist Vault} {32462} {0} {1};
 .add_bot {chicken} {chicken} {Murdock Chicken Plant} {14125} {1} {1};
-.add_bot {carnegie} {carnegie2} {Carnegie Hall: No Celebrities} {2254} {1} {1};
-.add_bot {carnegie} {carnegie1} {Carnegie Hall: No Celebrities} {2160} {1} {1};
+.add_bot {camazots} {camazots} {Camazots: Demon Guards and Icodileies} {14304} {0} {1} {science};
+.add_bot {mortimer} {mortimer} {Mortimer's Church: mutated lizard men} {14401} {1} {1} {science};
+.add_bot {lostcity} {lostcity} {Lost City: the Dragons gang under the rubble, Lee and Sung (the door back up locks, port out. The gangs can steal and leave all your items unkept)} {24299} {1} {1} {science};
+.add_bot {gasstation} {gasstation} {Gas Station} {541} {1} {1} {science};
+.add_bot {carnegie} {carnegie2} {Carnegie Hall 2.0: No Celebrities} {2254} {0} {0};
+.add_bot {carnegie-celeb} {carnegie-celeb} {Carnegie Hall 2.0: All mobs except Mel and force-leaves} {2254} {0} {0};
+.add_bot {carnegie} {carnegie1} {Carnegie Hall: No Celebrities} {2160} {0} {1};
+.add_bot {mantis2} {mantis2} {Mantis Swamp 2.0} {789} {0} {1};
 
 #NOP -------------------------- Misc Steppers ----------------------------------;
 
 .add_bot {findtv} {findtv} {Chaos TV Finder} {196} {0} {0};
 .add_bot {findhall} {findhall} {Chaos Puck Finder} {196} {0} {0};
 .add_bot {findhat} {findhat} {Witch's Hat Finder} {196} {0} {0};
+.add_bot {findtruck} {findtruck} {Ice Cream Truck Finder} {196} {0} {0};
+.add_bot {findfairy} {findfairy} {Fairy Finder} {196} {0} {0};
 .add_bot {findevent} {findevent} {Event Portal Finder} {148} {0} {0};
+.add_bot {findevent2} {findevent2} {Event #2 - Find Portal + Start} {148} {0} {0};
 .add_bot {turkeys_full} {turkeys} {Turkey Farm: bok bok} {27717} {1} {1};
+.add_bot {tombofruthaal} {tombofruthaal} {Tomb of Rutha-Al} {26856} {1} {1} {fantasy};
+.add_bot {bodymansion} {bodymansion} {Body Mansion} {4153} {1} {1} {chaos};
+.add_bot {djinni} {djinni} {Djinni} {52472} {1} {1} {fantasy};
+.add_bot {auroramissilebase} {auroramissilebase} {Aurora Missile Base} {24319} {1} {1} {science};
+.add_bot {crashedsatellite} {crashedsatellite} {Crashed Satellite} {14381} {1} {1} {science};
+.add_bot {mercenarytent} {mercenarytent} {Mercenary Tent} {939} {1} {1} {science};
+.add_bot {sandmansoasis} {sandmansoasis} {Sandman's Oasis} {404} {1} {1} {science};
+.add_bot {swamplake} {swamplake} {Swamp Lake} {814} {1} {1} {science};
+.add_bot {swederesearchcenter} {swederesearchcenter} {Swede Research Center} {686} {1} {1} {science};
+.add_bot {toxicwastedump} {toxicwastedump} {Toxic Waste Dump} {374} {1} {1} {science};
+.add_bot {toyfactory} {toyfactory} {Toy Factory} {8027} {1} {1} {chaos};
+.add_bot {garoucave} {garoucave} {Garou Cave} {24456} {1} {1} {fantasy};
+.add_bot {monteswell} {monteswell} {Monte's Well} {4724} {1} {1} {fantasy};
+.add_bot {druglab} {druglab} {Drug Lab} {15012} {1} {1} {science};
+.add_bot {naiadlair} {naiadlair} {Naiad Lair} {9008} {1} {1} {fantasy};
+.add_bot {trollcaves} {trollcaves} {Troll Caves} {23950} {1} {1} {fantasy};
+.add_bot {bowlingcity} {bowlingcity} {Bowling City} {17647} {1} {1} {chaos};
+.add_bot {demonsummoners} {demonsummoners} {Demon Summoners} {37049} {1} {1} {fantasy};
+.add_bot {funkybathroom} {funkybathroom} {Funky bathroom} {41605} {1} {1} {chaos};
+.add_bot {funkytown} {funkytown} {Funkytown} {4186} {1} {1} {chaos};
+.add_bot {chaoscinemaplex} {chaoscinemaplex} {Chaos Cinemaplex - Nightmare on Elm Street} {18040} {1} {1} {chaos};
+.add_bot {dryadtree} {dryadtree} {Dryad Tree} {19915} {1} {1} {fantasy};
+.add_bot {zithel} {zithel} {Zith-el} {694} {1} {1} {fantasy};
+.add_bot {forgottensewers} {forgottensewers} {Forgotten Sewers} {15290} {1} {1} {science};
+.add_bot {willothorn} {willothorn} {The Lost Village of Willothorn} {15836} {1} {1} {fantasy};
+.add_bot {airforcebase} {airforcebase} {Air Force Base} {14501} {1} {1} {science};
+.add_bot {environmentalistcamp} {environmentalistcamp} {Environmentalist Camp} {2067} {1} {1} {science};
+.add_bot {magicthegathering} {magicthegathering} {Magic The Gathering} {21394} {1} {1} {chaos};
+.add_bot {mars} {mars} {Mars} {22768} {1} {1} {science};
+.add_bot {midwaysspacestation} {midwaysspacestation} {Midways Space Station} {8071} {1} {1} {Science};
+.add_bot {mortalkombat} {mortalkombat} {Mortal Kombat} {35703} {1} {1} {Chaos};
+.add_bot {redbarchetta} {redbarchetta} {Red Barchetta} {42282} {1} {1} {Chaos};
+.add_bot {booknook} {booknook} {Book Nook} {21390} {1} {1} {Chaos};
+.add_bot {phantomoftheopera} {phantomoftheopera} {Phantom of the Opera} {34274} {1} {1} {Chaos};
+.add_bot {toweroffrost} {toweroffrost} {Tower of Frost} {23985} {1} {1} {Fantasy};
+.add_bot {enchantedjungle} {enchantedjungle} {Enchanted Jungle} {41568} {1} {1} {Chaos};
+.add_bot {robotics} {robotics} {European Robotics - Survey, Design and Development Office} {15029} {1} {1} {Science};
+.add_bot {siliconwraithshq} {siliconwraithshq} {Silicon Wraiths HQ} {15048} {1} {1} {Science};
+.add_bot {kelon} {kelon} {Kelon} {19924} {1} {1} {Fantasy};
+.add_bot {drexlernanolabs} {drexlernanolabs} {Drexler Nanolabs} {16208} {1} {1} {Science};
+.add_bot {grindur} {grindur} {Grindur} {1655} {1} {1} {Fantasy};
+.add_bot {soyplane} {soyplane} {The Para-Elemental Plane of Soy} {332} {1} {1} {Chaos};
+.add_bot {cavehideout} {cavehideout} {Cave Hideout} {36359} {1} {1} {Fantasy};
+.add_bot {clubchaos} {clubchaos} {Club Chaos} {1817} {1} {1} {Chaos};
+.add_bot {bbnplanet} {bbnplanet} {BBN Planet} {34275} {1} {1} {Chaos};
+.add_bot {durhalsantcaves} {durhalsantcaves} {Durhal's Ant Caves} {10488} {1} {1} {Fantasy};
+.add_bot {radioactivesewer} {radioactivesewer} {Radioactive Sewer} {17730} {1} {1} {Chaos};
+.add_bot {strugglingrealities} {strugglingrealities} {Struggling Realities} {17743} {1} {1} {Chaos};
+.add_bot {sweetbootshouse} {sweetbootshouse} {Sweetboots' House} {22545} {1} {1} {Chaos};
+.add_bot {catapult} {catapult} {Catapult} {8487} {1} {1} {Fantasy};
+.add_bot {momentorykeep} {momentorykeep} {Momentory Keep} {30111} {1} {1} {Fantasy};
+.add_bot {forestoftypes} {forestoftypes} {Forest of Types} {36663} {1} {1} {Fantasy};
+.add_bot {innerspace} {innerspace} {Innerspace} {41181} {1} {1} {Chaos};
+.add_bot {nypd} {nypd} {NYPD} {24154} {1} {1} {Science};
+.add_bot {norgrithmanor} {norgrithmanor} {Norgrith Manor} {15490} {1} {1} {Fantasy};
+.add_bot {falloutshelter} {falloutshelter} {Fallout Shelter} {3021} {0} {1} {Science};
+.add_bot {gencorps} {gencorps} {GenCorps} {14528} {1} {1} {Science};
+.add_bot {htcnorth} {htcnorth} {HTC Northern Expansion Terminal} {14600} {1} {1} {Science};
+.add_bot {medlarcastle} {medlarcastle} {Medlar Castle} {1769} {1} {1} {Fantasy};
+.add_bot {woodsmanshut} {woodsmanshut} {Woodsman's Hut} {8048} {1} {1} {Fantasy};
+.add_bot {templeofthezombiegod} {templeofthezombiegod} {Temple of the Zombie God} {22080} {1} {1} {Fantasy};
+.add_bot {pulpfiction} {pulpfiction} {Pulp Fiction} {17886} {1} {1} {Chaos};
+.add_bot {princessbride} {princessbride} {The Princess Bride} {23698} {1} {1} {Chaos};
+.add_bot {wayhaven} {wayhaven} {Wayhaven (Warning: mobs steal items)} {3909} {1} {1} {fantasy};
+.add_bot {islandoftapan} {islandoftapan} {Island of Tapan} {38200} {1} {1} {fantasy};
+.add_bot {voodooscavengers} {voodooscavengers} {Voodoo Scavengers} {32501} {1} {1} {science};
+.add_bot {cybdominc} {cybdominc} {CybDom Inc.} {14267} {1} {1} {science};
+.add_bot {desertpath} {desertpath} {Desert Path} {32405} {1} {1} {science};
+.add_bot {landofthedinosaurs} {landofthedinosaurs} {Land of the Dinosaurs} {16717} {1} {1} {chaos};
+.add_bot {satellite} {satellite} {Satellite Tracking Station} {14275} {1} {1} {science};
+.add_bot {cafeleo} {cafeleo} {Cafe Leo} {20119} {1} {1} {chaos};
+.add_bot {kingdomofzanros} {kingdomofzanros} {Kingdom of Zanros} {19883} {1} {1} {fantasy};
+.add_bot {alley} {alley} {Alley} {22054} {1} {1} {fantasy};
+.add_bot {templeofdrackonus} {templeofdrackonus} {Temple of Drackonus} {26606} {1} {1} {fantasy};
+.add_bot {deepmountain} {deepmountain} {Deep Mountain} {4878} {1} {1} {fantasy};
+.add_bot {gargoylelair} {gargoylelair} {Gargoyle Lair} {24052} {1} {1} {fantasy};
+.add_bot {gnomehouse} {gnomehouse} {Gnome House} {23399} {1} {1} {fantasy};
+.add_bot {scorpioncaves} {scorpioncaves} {Scorpion Caves} {14046} {1} {1} {fantasy};
+.add_bot {orctunnel} {orctunnel} {Orc Tunnel} {30577} {1} {1} {fantasy};
+.add_bot {easterbunnyacademy} {easterbunnyacademy} {Easter Bunny Academy} {19694} {1} {1} {chaos};
+.add_bot {beavisandbutthead} {beavisandbutthead} {Beavis and Butthead} {7028} {1} {1} {chaos};
+.add_bot {marshgoblins} {marshgoblins} {Marsh Goblins (Warning: mobs steal items)} {37079} {1} {1} {fantasy};
+.add_bot {hovel} {hovel} {Karticos's Hovel} {8445} {1} {1} {fantasy};
+.add_bot {teeksisland} {teeksisland} {Teek's Island} {44699} {1} {1} {fantasy};
+.add_bot {helltensor} {helltensor} {Hell (Tensor)} {24048} {1} {1} {fantasy};
+.add_bot {magetower} {magetower} {Mage Tower} {1543} {1} {1} {fantasy};
+.add_bot {emacomplex} {emacomplex} {EMA Complex} {1467} {1} {1} {Science};
+.add_bot {isleofequinity} {isleofequinity} {Isle of Equinity} {15986} {1} {1} {Fantasy};
+.add_bot {tookwich} {tookwich} {Tookwich} {30324} {1} {1} {Fantasy};
+.add_bot {mantisswamp} {mantisswamp} {Mantis Swamp} {769} {1} {1} {Science};
+.add_bot {microtech} {microtech} {MicroTech} {15364} {1} {1} {Science};
+.add_bot {everlyndparkmaze} {everlyndparkmaze} {Everlynd Park Maze} {3991} {1} {1} {Fantasy};
+.add_bot {fuzzyaliensofmars} {fuzzyaliensofmars} {Fuzzy Aliens of Mars} {29379} {1} {1} {Science};
+.add_bot {greatlighthouse} {greatlighthouse} {Great Lighthouse} {19812} {1} {1} {Fantasy};
+.add_bot {carnelianslair} {carnelianslair} {Carnelian's Lair} {14024} {1} {1} {Fantasy};
+.add_bot {mousehouse} {mousehouse} {Mouse House} {16309} {1} {1} {Chaos};
+.add_bot {kourlyntemple} {kourlyntemple} {Kourlyn Temple} {15624} {1} {1} {Fantasy};
+.add_bot {towerofvindaes} {towerofvindaes} {Tower of Vindaes} {45704} {1} {1} {Fantasy};
+.add_bot {abandonedgarden} {abandonedgarden} {Abandoned Garden} {19934} {1} {1} {Fantasy};
+.add_bot {amazonresearchcenter} {amazonresearchcenter} {The Amazon Research Center} {32573} {1} {1} {Science};
+.add_bot {secretofnimh} {secretofnimh} {The Secret of Nimh} {25936} {1} {1} {Chaos};
+.add_bot {thistlebeardsgalleon} {thistlebeardsgalleon} {Thistlebeard's Galleon} {22092} {1} {1} {Fantasy};
+.add_bot {oldlondon} {oldlondon} {Old London} {19409} {1} {1} {Chaos};
+.add_bot {capncrunchland} {capncrunchland} {Cap'n Crunch Land} {22742} {1} {1} {Chaos};
+.add_bot {pariseiffeltower} {pariseiffeltower} {Paris: Eiffel Tower} {34328} {1} {1} {Chaos};
+.add_bot {ruinedreactor} {ruinedreactor} {Ruined Reactor} {32553} {1} {1} {Science};
+.add_bot {mine} {mine} {Mine} {25641} {1} {1} {Fantasy};
+.add_bot {fwiffoscottage} {fwiffoscottage} {Fwiffo's Cottage} {26010} {1} {1} {Fantasy};
+.add_bot {gargoyleden} {gargoyleden} {Gargoyle Den} {25606} {1} {1} {Fantasy};
+.add_bot {mountsilvermoon} {mountsilvermoon} {Mount Silvermoon} {25642} {1} {1} {Fantasy};
+.add_bot {rocnest} {rocnest} {Roc Nest} {25643} {1} {1} {Fantasy};
+.add_bot {graveyard} {graveyard} {The Graveyard} {25637} {1} {1} {Fantasy};
+.add_bot {cathedral} {cathedral} {The Cathedral} {37417} {1} {1} {Fantasy};
+.add_bot {sinjunscave} {sinjunscave} {Sin'Jun's Cave} {26014} {1} {1} {Fantasy};
+.add_bot {shadowdragonlair} {shadowdragonlair} {Shadow Dragon Lair} {37441} {1} {1} {Fantasy};
+.add_bot {bandithut} {bandithut} {Bandit Hut} {23290} {1} {1} {Fantasy};
+.add_bot {comstar} {comstar} {COMSTAR Satellite} {42974} {1} {1} {Science};
+.add_bot {weatherstation} {weatherstation} {Weather Station} {561} {1} {1} {Science};
+.add_bot {mytharea} {mytharea} {Myth Area} {42843} {1} {1} {Chaos};
 
 
 #class {botlist} {close}

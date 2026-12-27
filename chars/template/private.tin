@@ -1,0 +1,29 @@
+#class {player_private} kill;
+#class {player_private} open;
+            
+#NOP -- Add anything top secret here, like environment variables or super secret stat boost speedruns you don't want shared to a repository!;
+
+#NOP -- Discord Message Sending;
+#NOP -- Uncomment and replace long_token with the webhook URL for each discord channel you use;
+#NOP -- Webhook URLs are secrets: anyone with one can post to that channel. Keep them in this file only;
+#NOP -- #var webhook[url][general] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][tells] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][clan] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][guild] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][high_mortal] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][party] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][worlddrops] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][zodiac] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][farsight] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][artifacts] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][reforger] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][death] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][eternal_levels] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][mage_levels] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][explorer] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][sally] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][event] https://discord.com/api/webhooks/long_token;
+#NOP -- #var webhook[url][junk_divvy] https://discord.com/api/webhooks/long_token;
+#NOP -- Every post goes to general, and also to its own channel when that one is set;
+
+#class {player_private} close;

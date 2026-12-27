@@ -1,0 +1,63 @@
+#class {bot} {kill}
+#class {bot} {open}
+
+#var {area} {Tomb of King Alaren};
+#var check_room 0;
+
+#var bot_message_1 '----  TOMB OF KING ALAREN STEPPER  ----';
+#var bot_message_2 '----  ALL TARGETS  ----';
+#echo $bot_message_1;
+#echo $bot_message_2;
+
+#NOP -- Starts in the silent mausoleum and ends there. Smashes through the wall at the bottom of the stairs.;
+#NOP -- Then walks the tombs, the silent chambers, the stairway under the ring and the passages past the gates to the Hall of the King.;
+#NOP -- The Champion, the High Priestess and the Vizier lie behind walls that only break with a crowbar or a pickaxe.;
+#NOP -- Those three chambers are left out, since most players don't carry one. The antechamber jars and the treasure chamber are left out too.;
+#var {bot[path]} {d;.taSmash;e;n;s;e;s;n;e;e;n;s;s;.taBones;n;e;e;e;n;e;n;s;s;e;n;s;s;w;w;e;s;n;e;n;e;w;w;.taRing;d;d;.taGates;e;e;n;s;e;e;n;s;e;e;se;ne;nw;n;s;s;.taKing;n;se;e;w;sw;s;n;nw;w;w;s;n;w;w;s;n;w;w;w;u;u;u;n;w;s;w;w;w;w;w;w;w;w;u};
+
+#list botmobs clear;
+#list botmobs add {{{long} {Alaren, Last king of the Arovians} {target} {alaren}}};
+#list botmobs add {{{long} {A hulking bone golem} {target} {bone golem}}};
+#list botmobs add {{{long} {Captain of the Arovian Honor Guard} {target} {captain}}};
+#list botmobs add {{{long} {An Arovian honor guard} {target} {guard}}};
+
+#NOP -- .taSmash: the wall at the bottom of the stairs crumbles after a few blows.;
+#alias {.taSmash}
+{
+    #loop 1 6 tmpN
+    {
+        smash east wall;
+    };
+    e;
+};
+
+#NOP -- .taBones: looking through the pile of bones in the south ossiary wakes the bone golem, which attacks by itself.;
+#alias {.taBones}
+{
+    exa bones;
+    glance;
+};
+
+#NOP -- .taKing: pushing the lid of the golden coffin in the Hall of the King wakes King Alaren.;
+#alias {.taKing}
+{
+    push lid;
+    glance;
+};
+
+#NOP -- .taRing: pulling the ring in the silent chamber opens the stairway down.;
+#alias {.taRing}
+{
+    pull ring;
+    d;
+};
+
+#NOP -- .taGates: the gates at the bottom of the stairway open with a push.;
+#alias {.taGates}
+{
+    push gates;
+    e;
+};
+
+#class {bot} {close}
+#read common/bot/generic.tin;

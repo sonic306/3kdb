@@ -1,0 +1,22 @@
+#class {player_actions} {kill};
+#class {player_actions} {open};
+
+#NOP -- hurinteons tome;
+#action {Hurinteon's tome vibrates and flashes brightly for a moment.} {
+    #if {!$idle_flag} {
+        ptell Hurinteon's tome has reset;
+    };
+} {1};
+
+#NOP -- hobbit pipe;
+#action {%*A small, intricately carved hobbit pipe} {#var pipe 1;};
+#action {You think so hard that smoke pours out of your ears.} {#var pipe 0;};
+
+#ticker pipe {#if {$pipe && !$idle_flag} {smoke pipe}} 63;
+#ticker pipe2 {#if {$pipe && !$idle_flag} {smoke pipe}} 75;
+
+#NOP -- Touch aegis rune immediately on seeing inductor;
+#act {^-M-_A Colossal Inductor} {touch aegis rune} {1};
+
+
+#class {player_actions} {close};

@@ -1,32 +1,43 @@
 #class {mipstats} {open};
 
+#NOP ***** XP and Level (BCA) *****;
+#NOP -- The game started sending BCA in December 2026. It looks like 21725723049984~15722726096896~23584089145344~143;
+#NOP -- mipxp[total] = your total xp right now, the same number the xp command shows.;
+#NOP -- mipxp[start] = the xp where your level starts.;
+#NOP -- mipxp[next] = the total xp you need for your next level.;
+#NOP -- mipxp[level] = your level.;
+#NOP -- So what is left to go is next minus total, and total minus start is what you made in this level.;
+#NOP -- It comes by itself during fights, so mipxp is empty until the first one. No command has to be sent for it.;
+#NOP -- The XP line (toggle xpbar, common/xpbar.tin) uses it. The xp tracker still reads the xp command.;
+#VAR {mipxp} {{total}{}{start}{}{next}{}{level}{}};
+#ALIAS {.mipProcessBCA} {
+	#REGEX {%1} {^{[0-9-]*}~{[0-9-]*}~{[0-9-]*}~{[0-9]+}$} {
+		#VAR {mipxp} {{total}{&1}{start}{&2}{next}{&3}{level}{&4}};
+	};
+};
+
 #NOP ***** Combined Stats Data *****;
 #ALIAS {.mipProcessFFF} {
-	#VAR {mip[FFF][flag]} {0};
-	#VAR {mip[FFF][toggle]} {0};
-	#PARSE {%1} {i} {
-		#IF {"$mip[FFF][flag]" == "0"} {
-			#VAR {mip[FFF][flag]} {$i};
-			#VAR {mip[FFF][$i]} {};
-			#VAR {mip[FFF][$i][data]} {};
+	#VAR {mip[FFF][rest]} {%1};
+	#WHILE {"$mip[FFF][rest]" != ""} {
+		#REGEX {$mip[FFF][rest]} {{^([A-Z])~(.*?)~([A-Z]~.*)$}} {
+			.mipProcessFFFSub {&2} {&3};
+			#VAR {mip[FFF][rest]} {&4};
 		} {
-			#IF {"$i" == "~"} {
-				#IF {"$mip[FFF][toggle]" == "0"} {
-					#VAR {mip[FFF][toggle]} {1};
-				} {
-					.mipProcessFFFSub {$mip[FFF][flag]} {$mip[FFF][${mip[FFF][flag]}][data]};
-					#VAR {mip[FFF][flag]} {0};
-					#VAR {mip[FFF][toggle]} {0};
-				};
-			} {
-				#VAR {mip[FFF][${mip[FFF][flag]}][data]} {${mip[FFF][${mip[FFF][flag]}][data]}${i}};
-			};
+			#REGEX {$mip[FFF][rest]} {{^([A-Z])~(.+)$}} {.mipProcessFFFSub {&2} {&3}};
+			#VAR {mip[FFF][rest]} {};
 		};
 	};
-	#IF {"$mip[FFF][$mip[FFF][flag]][data]" != ""} {
-		.mipProcessFFFSub {$mip[FFF][flag]} {$mip[FFF][${mip[FFF][flag]}][data]};
-	};
+    #if {$bot[active] && $incombat} {checkStrategy {tickler} {.ticklerRound}};
     _update_status;
+    #NOP -- Rebuild and draw the hpbar now instead of waiting for the 2 s heartbeat;
+    #if !$idle_flag {
+        _player_miphp;
+        #if {$guild_miphp} {_guild_miphp};
+    };
+    #if $draw[initiated] {
+        #if {"$draw[hpbar][active]" == "on"} {draw_hpbar};
+    };
 };
 
 #NOP ***** Separated Stats Data *****;
@@ -97,8 +108,16 @@
 		#CASE {"M"} {};
 		#NOP N = Combat round and round-based state;
 		#CASE {"N"} {
-			#var {mip[last_round]} {$mip[round]};
-			#VAR {mip[round]} {%2};
+			#NOP -- defaults_on clears mip[round] at login. The first round seen after that only sets the start, it isn't a new round;
+			#NOP -- After ld MIP sends a round number even out of combat, and it counted as a fight, so combat checks like illume fired;
+			#if {&mip[round]} {
+				#var {mip[last_round]} {$mip[round]};
+				#NOP -- %d like the others, a colour code left on the number kept incombat at 1 forever;
+				#format {mip[round]} {%d} {%2};
+			} {
+				#format {mip[round]} {%d} {%2};
+				#var {mip[last_round]} {$mip[round]};
+			};
 			#NOP If round same or 0 you are no longer in combat. Ticker also checks since this does not always fire at fight end;
 			#if {$mip[round] == $mip[last_round] || $mip[round] == 0} {
 				#var incombat 0;
@@ -111,10 +130,13 @@
 				#var my[dead] 0;
 			};
 			#if {$mip[round] < $mip[last_round]} {#var last_fight_rounds $mip[last_round]};
+			.roundCarry;
 
 			#NOP Combat round counter;
 			#if !$total_rounds {#var total_rounds 1} {#math total_rounds {$total_rounds + 1};};
 			#format total_rounds_string {%g} {$total_rounds};
+			#NOP Round tracker (modules/roundlog), only while toggle rounds is on;
+			#if {"$toggles[rounds]" == "1"} {.roundlog_round};
 
 			#NOP Average first 10 rounds to detect fast vs long fight for some powers;
 			#if {$mip[round] <= 10 && $mip[round] > 1 && $mip[round] > $mip[last_round]} {
@@ -141,6 +163,10 @@
 #ALIAS {.mipProcessFFFK} {
     #IF {"%1" != ""} {
         #var enemy[name] %1;
+        #NOP -- The rod rune and mage protection follow the alignment of the mob (common/areas/mob_align.tin).;
+        #if {"$mob_fight_ready" == "1"} {
+            .mob_fight_align {%1};
+        };
         #if $vaf[numbers] {
             #var enemy[target] {${enemy[name_numbers]}};
         } {
@@ -154,6 +180,8 @@
     } {
         #NOP Empty mob name: store last name then clear enemy state;
         #var {enemy[last][name]} {$enemy[name]};
+        #NOP -- The next fight looks its mob up again, a bot may have changed the side since.;
+        #var mob_fight_last {};
         #VAR {enemy[name]} {};
         #VAR {enemy[target]} {};
         #VAR {enemy[graph]} {};
@@ -185,6 +213,7 @@
 			#CASE {"mage"}			{.mipProcessGlineMage {%1}};
 			#CASE {"monk"} 			{.mipProcessGlineMonk {%1}};
 			#CASE {"priest"}        {.mipProcessGlinePriest {%1}};
+			#CASE {"psicorps"}      {.mipProcessGlinePsicorps {%1}};
 			#CASE {"sii"}			{.mipProcessGlineSii {%1}};
 		};
 	};
@@ -244,8 +273,8 @@
 		#REGEX {$mip[gline][1]}	{Gem:%d\%}  		{#VAR {my[gem]}				   {&1}	}	{#VAR {my[gem]}					{0}	};
 		#REGEX {$mip[gline][1]}	{MC:%d}				{#VAR {my[mental_cognition]}   {&1}	}	{#NOP};
 		#REGEX {$mip[gline][1]}	{*I%d*}				{#VAR {my[immersion][rounds]}  {&1}	}	{#VAR {my[immersion][rounds]}	{0}	};
-		#REGEX {$mip[gline][1]} {ST:%d\/%d}			{#VAR {my[spelltap][bonus]}    {&1};
-                                                     #VAR {my[spelltap][corpses]}  {&2}};
+		#NOP The corpses tapped right now (the second ST number) are counted from the tap line, see common/guilds/mage/actions.tin;
+		#REGEX {$mip[gline][1]} {ST:%d\/%d}			{#VAR {my[spelltap][bonus]}    {&1}};
 
 		#format hpbar_prots_active {%L} {${hpbar_prots}};
 		#NOP Prots from gline disabled below - mage hpbar parses prots from hpbar line instead. Left in case MIP becomes reliable;
@@ -366,6 +395,7 @@
 				.gxp_t30_add;
 				.gxp_time;
 			};
+			.gxp_total_add;
 		};
 	}; #ELSEIF {%1 == 2} {
 		#REGEX {$mip[gline][2]} {POISON: %d/%d\%} {
@@ -383,8 +413,10 @@
 #ALIAS {.mipProcessGlineJuggernaut} {
 	#IF {%1 == 1} {
 		#REGEX {$mip[gline][1]} {Ammo:\[%*\] <yGxp: %d.%d\%> Hits: \[%d\] <cCoffin: {\d+/\d+|N/A}} {
-			#if $my[gxp][best] {#NOP} {#var my[gxp][best] 0;};
-			#var my[gxp][last] $my[gxp][current];
+			#NOP -- a fresh session has no previous reading, so seed it with this one;
+			#if {&my[gxp][current]} {#var my[gxp][last] $my[gxp][current]} {#var my[gxp][last] {&2.&3}};
+			#if {&my[gxp][best]} {#NOP} {#var my[gxp][best] 0};
+			#if {&my[gxp][total_gained]} {#NOP} {#var my[gxp][total_gained] 0};
 			#regex {&1} {{%d/}*} {
 				#VAR {ammo[1]}			{&1};
 				#VAR {ammo[2]}			{&2};
@@ -399,9 +431,12 @@
 			#VAR {corpses[coffin]}		{&5};
 			#replace corpses[coffin] {/%*} {};
 			#math my[gxp][change] {$my[gxp][current] - $my[gxp][last]};
-			#if $my[gxp][total_gained] {#math my[gxp][total_gained] {$my[gxp][total_gained] + $my[gxp][change]}} {#var my[gxp][total_gained] $my[gxp][change]};
-			#math my[gxp][average] {$my[gxp][total_gained] / $total_rounds};
-			#if {$my[gxp][change] > $my[gxp][best]} {#var my[gxp][best] $my[gxp][change]};
+			#NOP -- juggernauts never lose gxp, so a drop is a bad reading and is skipped;
+			#if {$my[gxp][change] > 0} {
+				#math my[gxp][total_gained] {$my[gxp][total_gained] + $my[gxp][change]};
+				#if {$my[gxp][change] > $my[gxp][best]} {#var my[gxp][best] $my[gxp][change]};
+			};
+			#if {$total_rounds > 0} {#math my[gxp][average] {$my[gxp][total_gained] / $total_rounds}};
 		};
 	}; #ELSEIF {%1 == 2} {
 		#REGEX {$mip[gline][2]} {Nukes: \[%d/%d\]>} {
@@ -410,15 +445,15 @@
 			#format {reset} {%d} 	 {&3};
 		};
 		#REGEX {$mip[gline][2]} {Frenzy: \[%d/%d\]>} {
-			#format {my[clan]} {%d}	 {&1};
+			.juggClanSet {&1};
 			#format {my[clan_max]} {%d} {&2};
 		};
 		#REGEX {$mip[gline][2]} {Support: \[%d/%d\]>} {
-			#format {my[clan]} {%d}	 {&1};
+			.juggClanSet {&1};
 			#format {my[clan_max]} {%d} {&2};
 		};
 		#REGEX {$mip[gline][2]} {Airdrop: \[%d/%d\]>} {
-			#format {my[clan]} {%d}	 {&1};
+			.juggClanSet {&1};
 			#format {my[clan_max]} {%d} {&2};
 		};
 		#REGEX {$mip[gline][2]} {Reset: \[%d\%\]} {
@@ -637,6 +672,16 @@
 	};
 };
 
+#ALIAS {.mipProcessGlinePsicorps} {
+	#IF {%1 == 1} {
+		#REGEX {$mip[gline][1]} {\[\[ %* \]\]} {_hpbar_handle_powers {&1}};
+	}; #ELSEIF {%1 == 2} {
+		#NOP;
+	}; #ELSE {
+		#ECHO {<171> Invalid Gline Number <088>};
+	};
+};
+
 #ALIAS {.mipProcessGlineSii} {
 	#IF {%1 == 1} {
 		#REGEX {$mip[gline][1]} {GXP:%d}			{#VAR {my[gxp][round]}		{&1}};
@@ -666,6 +711,64 @@
 	#REPLACE {result} {<v} {<859>};
 	#REPLACE {result} {<s} {<279>};
 	#REPLACE {result} {<w} {};
+};
+
+#NOP -- The game starts its round count again when a fight breaks off and the same mob comes back.;
+#NOP -- That happens when it vanishes, flees, is pulled away, or throws you out of the room.;
+#NOP -- round_carry adds the earlier rounds so mip[total_round] counts the whole fight.;
+#NOP -- A fight left for another mob is kept in round_carry_keep (the last 5), so its rounds come back with it after fights on the way.;
+#NOP -- A mob's death ends its count (.processDeathReport in common/corpsetrig.tin).;
+#NOP -- After a kill or a change of target the game can still send the old mob's round number, often with the next mob's name already up.;
+#NOP -- Counted for the next mob, it would start at the rounds of the one before. round_carry_dead holds the last round of a mob that died,;
+#NOP -- and a number that high is left out until it changes. round_carry[start] does the same for a target left alive.;
+#if {&{round_carry_keep} == 0} {
+    #var round_carry_keep {};
+};
+#if {&{round_carry_dead} == 0} {
+    #var round_carry_dead {};
+};
+#alias {.roundCarryDied} {
+    #var round_carry_dead {{round}{$round_carry[peak]}{seen}{0}};
+    #var round_carry {};
+    #unvar mip[total_round];
+};
+#alias {.roundCarry} {
+    #if {$mip[round] < 1} {
+        #return;
+    };
+    #if {"$round_carry_dead[round]" != ""} {
+        #if {$mip[round] >= $round_carry_dead[round] && ($round_carry_dead[seen] == 0 || $mip[round] == $round_carry_dead[seen])} {
+            #var round_carry_dead[seen] $mip[round];
+            #return;
+        };
+        #var round_carry_dead {};
+    };
+    #if {"$enemy[name]" != "$round_carry[name]"} {
+        #var round_carry_start 0;
+        #if {"$round_carry[name]" != ""} {
+            #if {$mip[round] > 1 && $mip[round] >= $round_carry[peak]} {
+                #var round_carry_start $mip[round];
+            };
+            #math round_carry_kt {$round_carry[base] + $round_carry[peak] - $round_carry[start]};
+            #if {$round_carry_kt > 0} {
+                #var round_carry_keep[$round_carry[name]] $round_carry_kt;
+            };
+            #if {&round_carry_keep[] > 5} {
+                #unvar round_carry_keep[+1];
+            };
+        };
+        #var round_carry {{name}{$enemy[name]}{base}{0}{peak}{0}{start}{$round_carry_start}};
+        #if {&round_carry_keep[$enemy[name]]} {
+            #var round_carry[base] $round_carry_keep[$enemy[name]];
+            #unvar round_carry_keep[$enemy[name]];
+        };
+    };
+    #if {$mip[round] < $round_carry[peak]} {
+        #math round_carry[base] {$round_carry[base] + $round_carry[peak] - $round_carry[start]};
+        #var round_carry[start] 0;
+    };
+    #var round_carry[peak] $mip[round];
+    #math mip[total_round] {$round_carry[base] + $mip[round] - $round_carry[start]};
 };
 
 #class {mipstats} {close};

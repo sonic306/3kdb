@@ -1,0 +1,968 @@
+#class {common_search} {kill};
+#class {common_search} {open};
+
+#NOP -- Room description noun extraction, pull the interesting words out of a room long;
+
+#NOP -- Filler words that are never worth pulling out of a room long;
+#NOP -- Edit these lines to taste then run .buildRoomNounStop to reload;
+#var roomNounStopWords {};
+#cat roomNounStopWords {a an the this that these those some any all both each every either neither no none other another such same };
+#cat roomNounStopWords {and or but nor so yet for if then than as because while whereas although though unless until whether };
+#cat roomNounStopWords {of in on at to from by with without into onto upon over under above below across through throughout };
+#cat roomNounStopWords {between among around near beside besides behind before after against along amid amidst beneath };
+#cat roomNounStopWords {underneath within inside outside toward towards off out up down about beyond past per via during despite };
+#cat roomNounStopWords {i me my mine myself you your yours yourself he him his himself she her hers herself it its itself };
+#cat roomNounStopWords {we us our ours ourselves they them their theirs themselves who whom whose which what where when why how };
+#cat roomNounStopWords {is are was were be been being am has have had having do does did doing can could will would shall };
+#cat roomNounStopWords {should may might must let lets seems seem appears appear looks look lies lying stands standing sits };
+#cat roomNounStopWords {sitting hangs hanging leads leading goes going makes making gives giving allows allowing seen };
+#cat roomNounStopWords {not very more most much many few little less least too also just only even still well almost nearly };
+#cat roomNounStopWords {quite rather somewhat slightly barely perhaps maybe here there now again once ever never always often };
+#cat roomNounStopWords {sometimes usually far away };
+#cat roomNounStopWords {one two three four five six seven eight nine ten };
+#NOP -- Verb forms that show up constantly in room descriptions but never name a thing;
+#cat roomNounStopWords {hang dominates dominate flanked flanks rests resting adorns adorned surrounded surrounds };
+#cat roomNounStopWords {extends extend extending stretches stretching continues continuing placed scattered strewn };
+#cat roomNounStopWords {littered situated located reveals revealing provides providing visible };
+#NOP -- More filler the examine replies keep handing back, edit to taste;
+#cat roomNounStopWords {found finds finding made make makes varies vary varying tends tend tending };
+#cat roomNounStopWords {roam roams roaming travel travels travelling traveling wander wanders wandering };
+#cat roomNounStopWords {change changes changing become becomes becoming remains remaining seemingly };
+#cat roomNounStopWords {somewhere anywhere everywhere nowhere apparent excessive echoing echoed };
+#cat roomNounStopWords {spotted flows flowing carrying carried created creating sticking };
+#cat roomNounStopWords {designed winding surviving survive attempt attempts imagine cannot however due };
+
+
+#NOP -- Expand the stop word string into a table so each lookup is a single index;
+#alias .buildRoomNounStop {
+    #var roomNounStop {};
+    #var rnStopList {$roomNounStopWords};
+    #list rnStopList explode { };
+    #if {&rnStopList[] > 0} {
+        #var rnIx 1;
+        #loop 1 &rnStopList[] rnIx {
+            #if {"$rnStopList[$rnIx]" != ""} {
+                #var roomNounStop[$rnStopList[$rnIx]] 1;
+            };
+        };
+    };
+    #unvar rnStopList;
+};
+.buildRoomNounStop;
+
+#NOP -- Core word splitter, reads the text in nounWork[src] and fills nounWork[out];
+#NOP -- Result is a deduped lowercase list in first seen order;
+#alias .extractNouns {
+    #NOP -- Trailing space so the final word gets the same treatment as the rest;
+    #var rnSource {$nounWork[src] };
+
+    #NOP -- Drop possessive endings so a dragon s hoard reduces to dragon hoard;
+    #replace rnSource {'s } { };
+    #replace rnSource {' } { };
+
+    #NOP -- Punctuation becomes whitespace so it never stays glued to a word;
+    #replace rnSource {\n} { };
+    #replace rnSource {--} { };
+    #replace rnSource {.} { };
+    #replace rnSource {,} { };
+    #replace rnSource {:} { };
+    #replace rnSource {;} { };
+    #replace rnSource {!} { };
+    #replace rnSource {?} { };
+    #replace rnSource {"} { };
+    #replace rnSource {(} { };
+    #replace rnSource {)} { };
+    #replace rnSource {[} { };
+    #replace rnSource {]} { };
+    #replace rnSource {/} { };
+    #NOP -- Braces sigils bars and slashes would be read as script syntax later;
+    #replace {rnSource} {\\x7B} { };
+    #replace {rnSource} {\\x7D} { };
+    #replace {rnSource} {\\x7C} { };
+    #replace {rnSource} {\\x5C} { };
+    #replace rnSource {$} { };
+    #replace rnSource {@} { };
+
+    #var rnWords {$rnSource};
+    #list rnWords explode { };
+
+    #list nounWork[out] clear;
+    #var rnSeen {};
+
+    #if {&rnWords[] > 0} {
+        #var rnIx 1;
+        #loop 1 &rnWords[] rnIx {
+            #format rnWord {%l} {$rnWords[$rnIx]};
+            #format rnLen {%L} {$rnWord};
+            #var rnDrop 0;
+
+            #NOP -- Single letters are never useful targets;
+            #if {$rnLen < 2} {#var rnDrop 1};
+
+            #NOP -- Plain words only, anything else is unsafe as a table key;
+            #NOP -- tintin reads a key holding odd characters as a pattern not a name;
+            #NOP -- This drops bare numbers and leftover map or tag art as well;
+            #var rnPlain 0;
+            #regex {$rnWord} {^{[a-z][a-z-]+}$} {#var rnPlain 1};
+            #if {!$rnPlain} {#var rnDrop 1};
+
+            #NOP -- Only reach for the tables once the word is known to be safe;
+            #if {!$rnDrop} {
+                #if {"$roomNounStop[$rnWord]" != ""} {#var rnDrop 1};
+                #NOP -- Skip anything already collected so the list stays deduped;
+                #if {"$rnSeen[$rnWord]" != ""} {#var rnDrop 1};
+            };
+
+            #if {!$rnDrop} {
+                #var rnSeen[$rnWord] 1;
+                #list nounWork[out] add {$rnWord};
+            };
+        };
+    };
+
+    #unvar rnWords;
+    #unvar rnSeen;
+};
+
+#NOP -- Split a room description into its meaningful words and drop the filler;
+#NOP -- Pass a string to parse that, or pass nothing to parse the current room long;
+#NOP -- Result lands in room[nouns] as a deduped lowercase list in first seen order;
+#alias .roomNouns {
+    #var nounWork[src] {%0};
+    #if {"$nounWork[src]" == ""}
+    {
+        #var nounWork[src] {$room[long]};
+    };
+    .extractNouns;
+
+    #list room[nouns] clear;
+    #if {&nounWork[out][] > 0} {
+        #var rnIx 1;
+        #loop 1 &nounWork[out][] rnIx {
+            #list room[nouns] add {$nounWork[out][$rnIx]};
+        };
+    };
+};
+
+#NOP -- Print whatever is sitting in room[nouns] right now;
+#alias .showRoomNouns {
+    #var rnOut {};
+    #if {&room[nouns][] > 0} {
+        #var rnIx 1;
+        #loop 1 &room[nouns][] rnIx {
+            #cat rnOut { $room[nouns][$rnIx]};
+        };
+    };
+    #echo {<ffa>Room nouns <088>(<cfc>&room[nouns][]<088>)<ffa>:<088>$rnOut};
+    #unvar rnOut;
+};
+
+#NOP -- Reparse the freshly arrived room long and print what came out;
+#alias .roomNounsShow {
+    .roomNouns;
+    .showRoomNouns;
+};
+
+#NOP -- Show the nouns for the current room, or for any string you hand it;
+#NOP -- With no argument it looks first so the words match the room you are in;
+#alias roomnouns {
+    #if {"%0" == ""} {
+        #send {look};
+        #delay {sraLookWait} {.roomNounsShow} {$sra[lookdelay]};
+    } {
+        .roomNouns %0;
+        .showRoomNouns;
+    };
+};
+
+
+#NOP ======================================================================;
+#NOP -- sra: search a room for hidden things, one word at a time, and show what each word turned up.;
+#NOP --;
+#NOP -- The words come from two places.;
+#NOP -- The game sends the room's own items over MIP as you walk in (room[mipnouns], kept by modules/mip/room.tin).;
+#NOP -- Those are the things the room really lets you examine, so they go first. Then the other words of the room description follow.;
+#NOP -- Each word gets examine <word> in room and search <word>. A search with in room after it finds nothing in many rooms. Whatever the game says back is kept with that word.;
+#NOP -- A word that answers with more than a miss is a hit, and the words in its answer are searched next (up to sra[maxdepth] deep).;
+#NOP -- That is because hidden things often hide inside other things (a desk, then its drawer, then a note).;
+#NOP -- At the end it lists every hit and the lines that hint at something to do (pull, push, enter, ...).;
+#NOP -- A big room goes in batches of sra[max] words (80) with a short pause between them, up to sra[maxall] words (400) in all.;
+#NOP --;
+#NOP --   sra              search the room you are in;
+#NOP --   sra <words>      search only those words (and what they turn up);
+#NOP --   sra items        search only the room's own items (MIP), no description words;
+#NOP --   sra last         show the last report again;
+#NOP --   sra stop         stop a search that is running;
+#NOP --   sra wait <secs>  how long a batch of words gets to answer before sra moves on (default 10);
+#NOP ======================================================================;
+
+#NOP -- Settings. Keep any value you change here, sra never resets them;
+#if {!&{sra[lookdelay]}}
+{
+    #var sra[lookdelay] 1.2;
+};
+#if {!&{sra[timeout]}}
+{
+    #var sra[timeout] 10;
+};
+#if {!&{sra[maxdepth]}}
+{
+    #var sra[maxdepth] 3;
+};
+#NOP -- sra[max] is how many words go out in one batch. Words past it wait for the next batch, after a short pause.;
+#if {!&{sra[max]}}
+{
+    #var sra[max] 80;
+};
+#NOP -- sra[maxall] is the most words one sra searches in all its batches, so a huge room cannot flood the game.;
+#if {!&{sra[maxall]}}
+{
+    #var sra[maxall] 400;
+};
+#NOP -- Some hidden ways only show to search with no word after it, and only after a few tries.;
+#NOP -- So sra sends it sra[plain] times, as the entry plain search (0 turns that off).;
+#if {!&{sra[plain]}}
+{
+    #var sra[plain] 10;
+};
+#if {!&{sra[batchwait]}}
+{
+    #var sra[batchwait] 3;
+};
+#var sra[state] idle;
+
+#NOP -- The answers that mean nothing is there. A word with only these back is a miss;
+#function sraMiss {
+    #var result 0;
+    #local sraM {%0};
+    #regex {$sraM} {That is not here or it is uninteresting}
+    {
+        #var result 1;
+    };
+    #regex {$sraM} {^You find nothing}
+    {
+        #var result 1;
+    };
+    #regex {$sraM} {^Can't find room}
+    {
+        #var result 1;
+    };
+    #regex {$sraM} {^You see nothing special}
+    {
+        #var result 1;
+    };
+    #NOP -- Some areas answer a search with their own line, like You cast a casual glance around the cave but find nothing;
+    #regex {$sraM} {{but|and} find nothing{\.| of}}
+    {
+        #var result 1;
+    };
+    #regex {$sraM} {^There is no reason to}
+    {
+        #var result 1;
+    };
+    #NOP -- Some areas answer every word with a general scan line, like You generally scan around, but think that there might be more to find elsewhere.;
+    #regex {$sraM} {^You generally scan around}
+    {
+        #var result 1;
+    };
+    #regex {$sraM} {^You search the area}
+    {
+        #var result 1;
+    };
+    #regex {$sraM} {^You don't see that here}
+    {
+        #var result 1;
+    };
+};
+
+#NOP -- Lines that never belong to the answer: other players, channels, status and combat noise;
+#function sraNoise {
+    #var result 0;
+    #local sraN {%0};
+    #regex {$sraN} {^$}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^{\s}+$}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^examine }
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^search }
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^\[%*\] }
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^%w tells you}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^You tell }
+    {
+        #var result 1;
+    };
+    #NOP -- Something a search woke up attacks: the fight and score lines are no answer to the word.;
+    #regex {$sraN} {{killing blow|slumps into death|gasps for breath|assists .* in the fight|dealt .* damage|You hit .* for|DMG|XP Gain|total xp|experience to achieve|coins in (loose|bags|the bank)|tendrils of shimmering|completely devastated|corpse explodes|no corpse here|fading magical|magical energy as you can}}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} { says:}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^HP:%d}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {-D-_}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {-R-_}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^{-i-|-w-|-a-|-o-}}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^The celestial tome radiates}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^You fight to maintain concentration}
+    {
+        #var result 1;
+    };
+    #NOP -- The little bear you can wear cuddles now and then;
+    #regex {$sraN} {^%+ {nuzzles into your arms|snuggles up to you lovingly|licks your hand and a warm surge|gives you a warm hug|gives you a small kiss}}
+    {
+        #var result 1;
+    };
+    #NOP -- Renewing the concentration spell prints five lines;
+    #regex {$sraN} {^{With a wave of your hands and the intonation of|your eyes momentarily and the sounds around|snuffed and even the smells are whisked|inner focus and your concentration is renewed}}
+    {
+        #var result 1;
+    };
+    #NOP -- The second line of a wrapped channel line or tell comes in indented, the first is caught above;
+    #regex {$sraN} {^{\s}{6,}\S}
+    {
+        #var result 1;
+    };
+    #NOP -- A channel line anywhere in the line, like the chat history that comes with a time in front;
+    #regex {$sraN} {\[{[A-Za-z' ]+}\] %S :}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {^History of }
+    {
+        #var result 1;
+    };
+    #NOP -- The mage study lines;
+    #regex {$sraN} {{^You sit down and begin to carefully go over the spells|^Having absorbed all you can, you carefully close}}
+    {
+        #var result 1;
+    };
+    #NOP -- The mage concentration message, whole or wrapped;
+    #regex {$sraN} {{intonation of powerful magics|your eyes momentarily and the sounds|snuffed and even the smells|inner focus and your concentration}}
+    {
+        #var result 1;
+    };
+    #NOP -- A mob talking, its name can be more than one word;
+    #regex {$sraN} {{^|\s}{The |A |An }%* {tells you|mumbles|whispers|shouts|exclaims|asks}{:|,} }
+    {
+        #var result 1;
+    };
+    #NOP -- Summon and status lines from other scripts;
+    #regex {$sraN} {^-->}
+    {
+        #var result 1;
+    };
+    #NOP -- One of your spells running out;
+    #regex {$sraN} {^Your %* has ended.}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {follows %w into the room}
+    {
+        #var result 1;
+    };
+    #regex {$sraN} {{\[|\(}%*{reconnects|disconnects|has entered|has left}}
+    {
+        #var result 1;
+    };
+};
+
+#NOP -- Words in an answer that hint at something to try;
+#var sra[leadwords] {pull|push|press|turn|twist|climb|enter|open|lift|move|read|dig|touch|squeeze|crawl|jump|swim|knock|unlock|insert|pray|kneel|ring|light|break|smash|slide|rotate|pry|wind|blow|drink|search|key|lever|button|switch|handle|hidden|secret|loose|crack|hole|opening|passage|trapdoor|hatch};
+
+#alias .sraEcho {
+    #echo {<ceb>sra<088> %1};
+};
+
+#NOP -- Scrub a captured line so braces, bars, dollars and semicolons can't be read as script;
+#alias .sraCleanLine {
+    #replace {sraLine} {\\x7B} {(};
+    #replace {sraLine} {\\x7D} {)};
+    #replace {sraLine} {\\x7C} {/};
+    #replace {sraLine} {\\x5C} {/};
+    #replace sraLine {;} {,};
+    #replace sraLine {$} {S};
+    #replace sraLine {@} {a};
+};
+
+#NOP -- Add a word to the queue unless it was searched or queued already. %1 word, %2 found in, %3 depth;
+#alias .sraQueue {
+    #if {"$sra[seen][%1]" != ""}
+    {
+        #return;
+    };
+    #if {&sra[queue][] + $sra[count] >= $sra[maxall]} {
+        #var sra[capped] 1;
+        #return;
+    };
+    #var sra[seen][%1] 1;
+    #var sra[from][%1] {%2};
+    #var sra[depth][%1] %3;
+    #list sra[queue] add {%1};
+    #NOP -- The game often only knows a thing in the singular (search cabinet, not cabinets), so that is tried too;
+    #format sraQLen {%L} {%1};
+    #if {$sraQLen > 4} {
+        #regex {%1} {^{[a-z -]+[^s]}s$} {
+            .sraQueue {&1} {%2} {%3};
+        };
+    };
+};
+
+#alias .sraReset {
+    #var sra[queue] {};
+    #var sra[seen] {};
+    #var sra[from] {};
+    #var sra[depth] {};
+    #var sra[hits] {};
+    #var sra[answer] {};
+    #var sra[leads] {};
+    #var sra[leadseen] {};
+    #var sra[misses] {};
+    #var sra[count] 0;
+    #var sra[bstart] 0;
+    #var sra[capped] 0;
+    #var sra[mode] all;
+    #map get roomvnum sra[vnum];
+};
+
+#NOP -- Build the queue for the room: the MIP items first, then the description words;
+#alias .sraFromRoom {
+    #local sraW {};
+    #if {&room[mipnouns][] > 0} {
+        #foreach {$room[mipnouns][%*]} {sraW} {
+            #format sraW {%l} {$sraW};
+            #regex {$sraW} {^{[a-z][a-z -]*}$} {.sraQueue {$sraW} {item} {1}};
+        };
+    };
+    #NOP -- Things lying in the room. For those examine box in room only says it can't find room, so they are also examined by name alone.;
+    #var sra[floor] {};
+    #if {&room[items][] > 0} {
+        #var nounWork[src] {};
+        #foreach {$room[items][%*]} {sraW} {
+            #var sraFloorLine {$sraW};
+            #replace sraFloorLine {{^-i-}} {};
+            #cat nounWork[src] {$sraFloorLine };
+        };
+        .extractNouns;
+        #foreach {$nounWork[out][%*]} {sraW} {
+            #var sra[floor][$sraW] 1;
+            .sraQueue {$sraW} {item} {1};
+        };
+    };
+    #var sra[items] &sra[queue][];
+    #if {"$sra[mode]" != "items"} {
+        .roomNouns;
+        #if {&room[nouns][] > 0} {
+            #foreach {$room[nouns][%*]} {sraW} {
+                .sraQueue {$sraW} {room} {1};
+            };
+        };
+    };
+    #var sra[words] &sra[queue][];
+    #if {$sra[plain] > 0} {
+        .sraQueue {plain search} {room} {1};
+    };
+    #if {&sra[queue][] == 0} {
+        .sraEcho {<faa>Nothing to search here. No room items came over MIP and the description had no words left.<088>};
+        #var sra[state] idle;
+        #return;
+    };
+    #NOP -- Many rooms answer every search with the same words. A made-up word goes first, so that answer is known and never counts as a hit.;
+    #var sra[common] {};
+    #list sra[queue] insert {1} {zqnothing};
+    #math sra[desc] {$sra[words] - $sra[items]};
+    .sraEcho {<fff>Searching <cfc>$sra[words]<fff> words: <cfc>$sra[items]<fff> room items and <cfc>$sra[desc]<fff> from the description. <088>(sra stop to stop)};
+    .sraNext;
+};
+
+#NOP -- Start listening for the game's answer to the current word;
+#alias .sraListen {
+    #class {sraCapture} {kill};
+    #class {sraCapture} {open};
+    #NOP -- the misses would only fill the screen, the report shows them all at the end;
+    #gag {^That is not here or it is uninteresting};
+    #gag {^You find nothing of interest.$};
+    #gag {^Can't find room.$};
+    #NOP -- the marker sent after each word (see .sraNext) only splits the answers, it is never shown.;
+    #NOP -- A gagged line never reaches the event below, so the action ends the word itself.;
+    #NOP -- The gag comes last, or it would hide the first line .sraMarker shows instead of the marker.;
+    #action {^There is no reason to 'zqsra} {
+        .sraMarker;
+        #line gag;
+    } {1};
+    #event {PROCESSED LINE} {
+        #format sraLine {%p} {%%1};
+        .sraGot;
+    };
+    #class {sraCapture} {close};
+};
+
+#NOP -- One line came in while a word was out. Keep it and wait a little longer for more;
+#alias .sraGot {
+    #var sraIsMark 0;
+    #regex {$sraLine} {^There is no reason to 'zqsra} {
+        #var sraIsMark 1;
+    };
+    #if {$sraIsMark} {
+        #return;
+    };
+    .sraCleanLine;
+    #if {"$sraLine" == "Can't find room."} {
+        #return;
+    };
+    #if {@sraNoise{$sraLine}}
+    {
+        #return;
+    };
+    #if {"$sra[answer]" == ""} {
+        #var sra[answer] {$sraLine};
+    } {
+        #var sra[answer] {$sra[answer] $sraLine};
+    };
+    #if {!@sraMiss{$sraLine}} {
+        #var sra[hit] 1;
+    };
+};
+
+#NOP -- A word's marker came back: its answer is complete. Then the next word of the batch, or the next batch;
+#alias .sraMarker {
+    .sraWordDone;
+    #if {"$sra[state]" != "run"} {
+        #return;
+    };
+    #if {$sra[bi] < &sra[batch][]} {
+        #math sra[bi] {$sra[bi] + 1};
+        #var sra[word] {$sra[batch][$sra[bi]]};
+        #var sra[answer] {};
+        #var sra[hit] 0;
+        #delay {sraWord} {.sraTimeout} {$sra[timeout]};
+        #return;
+    };
+    #undelay {sraWord};
+    #class {sraCapture} {kill};
+    #if {&sra[queue][] > 0} {
+        .sraEcho {<088>$sra[count] done, &sra[queue][] to go.};
+    };
+    .sraNext;
+};
+
+#NOP -- No marker in sra[timeout] seconds (lag, or a line the game dropped): finish the batch with what came in;
+#alias .sraTimeout {
+    #class {sraCapture} {kill};
+    #if {"$sra[state]" != "run"} {
+        #return;
+    };
+    .sraWordDone;
+    .sraNext;
+};
+
+#alias .sraNext {
+    #if {"$sra[state]" != "run"}
+    {
+        #return;
+    };
+    #NOP -- Walking away mid search would search the next room with the old room's words, so stop;
+    #map get roomvnum sraV;
+    #if {"$sra[vnum]" != "" && "$sraV" != "$sra[vnum]"}
+    {
+        .sraEcho {<faa>You left the room, search stopped.<088>};
+        .sraDone;
+        #return;
+    };
+    #if {&sra[queue][] == 0} {
+        .sraDone;
+        #return;
+    };
+    #NOP -- After sra[max] words the batch ends, and the rest go out after a pause of sra[batchwait] seconds.;
+    #math sraInBatch {$sra[count] - $sra[bstart]};
+    #if {$sraInBatch >= $sra[max]} {
+        #var sra[bstart] $sra[count];
+        .sraEcho {<ffa>Batch done at $sra[count] words, the next &sra[queue][] go out in $sra[batchwait]s.<088> (sra stop to stop)};
+        #delay {sraBatch} {.sraNext} {$sra[batchwait]};
+        #return;
+    };
+    #NOP -- Up to 10 words go out at once, each followed by a made up command (zqsra<n>).;
+    #NOP -- The game answers that command with There is no reason to 'zqsra<n>' here.;
+    #NOP -- The game answers in order, so everything before a marker belongs to that word, and no time is spent waiting for answers.;
+    #list sra[batch] clear;
+    #while {&sra[queue][] > 0 && &sra[batch][] < 10} {
+        #list sra[batch] add {$sra[queue][1]};
+        #list sra[queue] delete 1;
+    };
+    #var sra[bi] 1;
+    #var sra[word] {$sra[batch][1]};
+    #var sra[answer] {};
+    #var sra[hit] 0;
+    .sraListen;
+    #foreach {$sra[batch][%*]} {sraBW} {
+        #math sra[count] {$sra[count] + 1};
+        #if {"$sraBW" == "plain search"} {
+            #loop {1} {$sra[plain]} {sraP} {
+                #send {search};
+            };
+        } {
+            #send {examine $sraBW in room};
+            #if {"$sra[floor][$sraBW]" == "1"} {
+                #send {examine $sraBW};
+            };
+            #send {search $sraBW};
+        };
+        #send {zqsra$sra[count]};
+    };
+    #delay {sraWord} {.sraTimeout} {$sra[timeout]};
+};
+
+#NOP -- Takes the room's stock search answer off the end of this answer, as often as it is there. With nothing left it is no hit.;
+#alias .sraDropCommon {
+    #if {"$sra[common]" == "" || !$sra[hit]} {
+        #return;
+    };
+    #format sraCommonLen {%L} {$sra[common]};
+    #while {1} {
+        #format sraAnswerLen {%L} {$sra[answer]};
+        #if {$sraAnswerLen < $sraCommonLen} {
+            #break;
+        };
+        #format sraTail {%.-${sraCommonLen}s} {$sra[answer]};
+        #if {"$sraTail" !== "$sra[common]"} {
+            #break;
+        };
+        #math sraKeep {$sraAnswerLen - $sraCommonLen};
+        #if {$sraKeep < 1} {
+            #var sra[answer] {};
+            #var sra[hit] 0;
+            #break;
+        };
+        #format sra[answer] {%.${sraKeep}s} {$sra[answer]};
+        #format sra[answer] {%p} {$sra[answer]};
+    };
+};
+
+#NOP -- The answer for this word is in. Show it, keep it and queue the words it mentions;
+#alias .sraWordDone {
+    #if {"$sra[state]" != "run"}
+    {
+        #return;
+    };
+    #local sraW {$sra[word]};
+    #format sraTag {%-16s} {$sraW};
+    #if {"$sraW" == "zqnothing"} {
+        #var sra[common] {$sra[answer]};
+        #return;
+    };
+    .sraDropCommon;
+    #if {$sra[hit]} {
+        #list sra[hits] add {$sraW};
+        #var sra[said][$sraW] {$sra[answer]};
+        #NOP -- A long answer is cut at the last whole word with ... after it, the report shows all of it;
+        #local sraShort {$sra[answer]};
+        #format sraLen {%L} {$sraShort};
+        #if {$sraLen > 90} {
+            #format sraShort {%.87s} {$sraShort};
+            #replace sraShort {{ \S*$}} {};
+            #cat sraShort {...};
+        };
+        #NOP -- showme, not echo, since game text can hold a % that echo reads as a format code;
+        #showme {<ceb>sra<088> <128>HIT<088>  <fff>$sraTag<088> $sraShort};
+        #NOP -- the words of an answer are searched too, one level deeper;
+        #if {$sra[depth][$sraW] < $sra[maxdepth]} {
+            #math sraD {$sra[depth][$sraW] + 1};
+            #var nounWork[src] {$sra[answer]};
+            .extractNouns;
+            #local sraNew 0;
+            #foreach {$nounWork[out][%*]} {sraN} {
+                #if {"$sra[seen][$sraN]" == ""} {
+                    .sraQueue {$sraN} {$sraW} {$sraD};
+                    #math sraNew {$sraNew + 1};
+                };
+            };
+            #if {$sraNew > 0} {
+                #echo {<ceb>sra<088>       <088>$sraNew new words from $sraW added.};
+            };
+        };
+        #NOP -- A hint like "if you searched the east wall" names something of two words, so that is searched too;
+        #if {$sra[depth][$sraW] < $sra[maxdepth]} {
+            #math sraD {$sra[depth][$sraW] + 1};
+            #format sraLowA {%l} {$sra[answer]};
+            #var sraP1 {};
+            #var sraP2 {};
+            #regex {$sraLowA} {search{[a-z]*} {the |a |an |}{[a-z]+} {[a-z]+}} {
+                #var sraP1 {&3};
+                #var sraP2 {&4};
+            };
+            #if {"$sraP2" != ""} {
+                #regex {$sraP2} {^{you|and|to|for|it|with|before|again|here|there|now|then|but|or|if|of|in|on|at|that|this|more|carefully|closer|around|through|is|was}$} {
+                    #NOP;
+                } {
+                    .sraQueue {$sraP1 $sraP2} {$sraW} {$sraD};
+                };
+            };
+        };
+        #NOP -- sentences that name something to do are leads;
+        #local sraS {};
+        #var sraSent {$sra[answer]};
+        #replace sraSent {. } {.|};
+        #replace sraSent {! } {!|};
+        #list sraSent explode {|};
+        #foreach {$sraSent[%*]} {sraS} {
+            #format sraLow {%l} {$sraS};
+            #regex {$sraLow} {{\b}{$sra[leadwords]}{\b}} {
+                .sraLead {$sraW};
+            };
+        };
+        #unvar sraSent;
+    } {
+        #list sra[misses] add {$sraW};
+        #if {"$sra[from][$sraW]" == "item"} {
+            #echo {<ceb>sra<088> <ddd>  -   $sraTag nothing<088>};
+        };
+    };
+};
+
+#NOP -- Keep the sentence in sraS as a lead of the word given. The same sentence is kept once, and one that only says;
+#NOP -- nothing was found is left out, unless it also hints at more (unless, until, perhaps and so on).;
+#alias .sraLead {
+    #var sraKey {$sraS};
+    #replace sraKey {{[^a-zA-Z0-9]}} {};
+    #if {"$sra[leadseen][k$sraKey]" != ""} {
+        #return;
+    };
+    #var sra[leadseen][k$sraKey] {1};
+    #var sraDull 0;
+    #regex {$sraLow} {{(don't|do not|doesn't|didn't|fail to|can't|cannot) (really )?(find|discover|see anything|spot|turn up|help)|empty handed|find(ing)? nothing|nothing (really |especially )?(useful|special|of interest|of use)|devoid of anything}} {
+        #var sraDull 1;
+    };
+    #regex {$sraLow} {{(unless|until|perhaps|maybe|without|if you (had|could|searched|looked))}} {
+        #var sraDull 0;
+    };
+    #if {!$sraDull} {
+        #list sra[leads] add {{{word}{%1}{text}{$sraS}}};
+    };
+    #unvar sraDull;
+    #unvar sraKey;
+};
+
+#NOP -- The report: the words that gave nothing first, then every hit with its answer and the leads.;
+#NOP -- The room, counts and any cap note come last so they stay on screen when it scrolls.;
+#alias .sraDone {
+    #class {sraCapture} {kill};
+    #var sra[state] idle;
+    .sraReport;
+};
+
+#alias .sraReport {
+    #var sraColor {};
+    #echo {};
+    #echo {<ceb>=========================  sra report  =========================<088>};
+    #if {&sra[misses][] > 0} {
+        #var sraOut {};
+        #foreach {$sra[misses][%*]} {sraW} {
+            #cat sraOut { $sraW};
+        };
+        #echo {<ceb>-- Nothing there ---------------------------------------------------<088>};
+        #var sraText {$sraOut};
+        #var sraColor {<ddd>};
+        .sraWrap;
+        #var sraColor {};
+        #unvar sraOut;
+    };
+    #if {&sra[hits][] > 0} {
+        #echo {<ceb>-- What answered ---------------------------------------------------<088>};
+        #NOP -- Words that gave the same answer share one entry. The answer without its signs is the name they are grouped by.;
+        #var sraSame {};
+        #foreach {$sra[hits][%*]} {sraW} {
+            #var sraKey {$sra[said][$sraW]};
+            #replace sraKey {{[^a-zA-Z0-9]}} {};
+            #var sraKeys[$sraW] {k$sraKey};
+            #if {"$sraSame[k$sraKey]" == ""} {
+                #var sraSame[k$sraKey] {$sraW};
+            } {
+                #var sraSame[k$sraKey] {$sraSame[k$sraKey], $sraW};
+            };
+        };
+        #foreach {$sra[hits][%*]} {sraW} {
+            #var sraKey {$sraKeys[$sraW]};
+            #if {"$sraSame[$sraKey]" == ""} {
+                #continue;
+            };
+            #format sraTag {%-16s} {$sraSame[$sraKey]};
+            #var sraSame[$sraKey] {};
+            #if {"$sra[from][$sraW]" == "item" || "$sra[from][$sraW]" == "room" || "$sra[from][$sraW]" == "asked"} {
+                #var sraWhere {$sra[from][$sraW]};
+            } {
+                #var sraWhere {in $sra[from][$sraW]};
+            };
+            #echo {<128>$sraTag<088> <ddd>($sraWhere)<088>};
+            #var sraText {$sra[said][$sraW]};
+            .sraWrap;
+        };
+        #unvar sraSame;
+        #unvar sraKeys;
+        #unvar sraKey;
+    } {
+        #echo {<faa>Nothing answered. Look for exits the room names, or try sra wait 20 on a slow link.<088>};
+    };
+    #if {&sra[leads][] > 0} {
+        #echo {<ceb>-- Leads (something to try) ----------------------------------------<088>};
+        #NOP -- Each lead wraps like the answers, with its lines lined up under the text after the word;
+        #foreach {$sra[leads][%*]} {sraI} {
+            #format sraN {%L} {$sraI[word]};
+            #math sraN {$sraN + 6};
+            #format sraPad {%-${sraN}s} { };
+            #var sraFirst {    <ffa>$sraI[word]:<088> };
+            #var sraText {$sraI[text]};
+            .sraWrap;
+        };
+        #unvar sraFirst;
+        #unvar sraPad;
+    };
+    #echo {<fff>Room:<088> $sra[room]   <fff>Searched:<088> $sra[count] words   <fff>Hits:<088> &sra[hits][]};
+    #if {$sra[capped]} {
+        #echo {<faa>Stopped adding words at $sra[maxall] (sra[maxall]), so some were left out.<088>};
+    };
+    #echo {<ceb>====================================================================<088>};
+};
+
+#NOP -- Print sraText word-wrapped to 80 columns, indented 4.;
+#NOP -- sraFirst, when set, starts the first line instead (like a lead's word), and sraPad indents the rest.;
+#alias .sraWrap {
+    #if {!&{sraPad}} {
+        #var sraPad {    };
+    };
+    #if {!&{sraFirst}} {
+        #var sraFirst {$sraPad};
+    };
+    #format sraWidth {%L} {$sraPad};
+    #math sraWidth {80 - $sraWidth};
+    #var sraLead {$sraFirst};
+    #var sraWords {$sraText};
+    #list sraWords explode { };
+    #var sraLine2 {};
+    #NOP -- sraHas says the line has words. Comparing the line itself fails on text with quote marks, which was then left out.;
+    #var sraHas 0;
+    #foreach {$sraWords[%*]} {sraWd} {
+        #format sraLen {%L} {$sraLine2 $sraWd};
+        #if {$sraLen > $sraWidth && $sraHas} {
+            #showme {$sraLead$sraColor$sraLine2<088>};
+            #var sraLead {$sraPad};
+            #var sraLine2 {$sraWd};
+        } {
+            #if {!$sraHas} {
+                #var sraLine2 {$sraWd};
+                #var sraHas 1;
+            } {
+                #var sraLine2 {$sraLine2 $sraWd};
+            };
+        };
+    };
+    #if {$sraHas} {
+        #showme {$sraLead$sraColor$sraLine2<088>};
+    };
+    #unvar sraWords;
+    #unvar sraLine2;
+    #unvar sraHas;
+    #unvar sraLead;
+    #unvar sraFirst;
+    #unvar sraPad;
+};
+
+#alias .sraStart {
+    #var sra[state] run;
+    #map get roomname sra[room];
+    #if {"$sra[room]" == ""}
+    {
+        #var sra[room] {$room[name]};
+    };
+    #send {look};
+    #delay {sraLookWait} {.sraFromRoom} {$sra[lookdelay]};
+};
+
+#alias {sra} {
+    #if {"%1" == "stop"} {
+        #if {"$sra[state]" == "idle"} {
+            .sraEcho {Nothing is running.};
+            #return;
+        };
+        #undelay {sraWord};
+        #undelay {sraLookWait};
+        #undelay {sraBatch};
+        #class {sraCapture} {kill};
+        #var sra[state] idle;
+        .sraEcho {<faa>Stopped.<088>};
+        .sraReport;
+        #return;
+    };
+    #if {"%1" == "last"} {
+        .sraReport;
+        #return;
+    };
+    #if {"%1" == "wait"} {
+        #if {"%2" == "{[0-9.]+}"} {
+            #var sra[timeout] %2;
+        };
+        .sraEcho {Gives each batch of words <cfc>$sra[timeout]<088>s to answer before moving on.};
+        #return;
+    };
+    #if {"$sra[state]" != "idle"} {
+        .sraEcho {<faa>Already searching. sra stop first.<088>};
+        #return;
+    };
+    .sraReset;
+    #if {"%1" == "items"} {
+        #var sra[mode] items;
+        .sraStart;
+        #return;
+    };
+    #if {"%0" != ""} {
+        #var sra[state] run;
+        #map get roomname sra[room];
+        #var sraAsk {%0};
+        #format sraAsk {%l} {$sraAsk};
+        #list sraAsk explode { };
+        #foreach {$sraAsk[%*]} {sraW} {
+            .sraQueue {$sraW} {asked} {1};
+        };
+        #unvar sraAsk;
+        .sraEcho {<fff>Searching <cfc>&sra[queue][]<fff> words.<088>};
+        .sraNext;
+        #return;
+    };
+    .sraStart;
+};
+
+#NOP -- The old pass by pass commands, kept so the names still work;
+#alias {sra2} {sra};
+
+#class {common_search} {close};

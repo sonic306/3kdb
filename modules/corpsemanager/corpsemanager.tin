@@ -11,6 +11,10 @@
 #var corpses[freezer] 0;
 #var corpses[servant] 0;
 #var corpses[golem] 0;
+#var cooler_emptied 0;
+#var cooler_refused {};
+#var cooler_refused_tries 0;
+#var cooler_bag_drop 0;
 
 
 #NOP -- Block certain things from picking up as "corpse";
@@ -68,13 +72,49 @@
 #NOP #ticker corpses_inventory {     ;
 #NOP 	#if !$idle_flag {     ;
 #NOP 		#if {$corpses[inventory] > 0} {     ;
-#NOP 			check_corpses;     ;
-#NOP 		};     ;
-#NOP 	};     ;
-#NOP } {120};     ;
+#NOP 			check_corpses;
+#NOP 		};
+#NOP 	};
+#NOP } {120};
 
 
 #action {You have no {corpse|remains}.} {check_corpses;} {1};
+
+#NOP -- Sell your corpses to the morgue and then go back/resuming botting;
+#alias scoffin {
+	#if $bot[active] {.pause};
+	#if {"$area" == "Section Z"} {
+		pause game;
+		#var section_z 1
+	} {
+		#map get roomvnum donate_go_back;
+		#var section_z 0
+	};
+
+	go morgue;
+    sell coffin;sell all;
+
+	#if $section_z {
+		go sz;
+		unpause game;
+		#if $bot[active] {
+			#delay 10 {
+				i;
+				#var bot[paused] 0;
+				.bot
+			};
+		};
+	} {
+		.run_to $donate_go_back;
+		#if $bot[active] {
+			#delay 10 {
+				i;
+				#var bot[paused] 0;
+				.bot
+			};
+		};
+	};
+};
 
 #NOP -- Donate your corpses to the morgue and then go back/resuming botting;
 #alias dcoffin {
@@ -82,7 +122,7 @@
     #map get roomvnum donate_go_back;
 	go morgue;
     donate coffin;donate all;
-    #map run $donate_go_back;
+    .run_to $donate_go_back;
     #if $bot[active] {
 		#delay 10 {
 			i;
@@ -101,7 +141,7 @@
 	#${corpses[cooler]} uncooler corpse;
 	#10 {wrap all;donate coffin};
 	#5 {get all;donate all};
-    #map run $donate_go_back;
+    .run_to $donate_go_back;
     #if $bot[active] {
 		i;
 		#var bot[paused] 0;
@@ -141,11 +181,11 @@
 	#if {$corpses[smuggle] < 0} {#var corpses[smuggle] 0;};
 	#if {$corpses[freezer]  < 0} {#var corpses[freezer] 0;};
 	#if {$corpses[cooler] < 0} {#var corpses[cooler] 0;};
-	#math corpses[total] {$corpses[coffin] + $corpses[inventory] + $corpses[freezer] + $corpses[cooler] + $corpses[servant] + $corpses[golem]};
+	#math corpses[total] {$corpses[coffin] + $corpses[inventory] + $corpses[smuggle] + $corpses[freezer] + $corpses[cooler] + $corpses[servant] + $corpses[golem]};
 	#if {"$guild" == "necromancer"} {
 		#math corpses[total] {$corpses[total] + $my[corpse][minion][current]};
-	};	
-	#delay 0.1 {
+	};
+	#delay {mod_corpsemanager_corpsemanager_d1} {
 		#var corpse_string <088>💀 <ceb>$corpses[total] <088>Corpses 💀\n;
 	    #if {$corpses[coffin] > 0} {#var corpse_string $corpse_string C: $corpses[coffin];};
 		#if {$corpses[inventory] > 0} {#var corpse_string $corpse_string I: $corpses[inventory];};
@@ -155,8 +195,18 @@
 		#if {$my[corpse][minion][current] > 0} {#var my[corpse][minion][current] @min{$my[corpse][minion][current];30};#var corpse_string $corpse_string Fol: $my[corpse][minion][current];};
 		#if {$corpses[servant] > 0} {#var corpse_string $corpse_string Srv: $corpses[servant];};
 		#if {$corpses[golem] > 0} {#var corpse_string $corpse_string Gol: $corpses[golem];};
+		#NOP -- corpse_string_plain is the same count without the skull line, for the corpses_plain caption item;
+		#var corpse_string_plain {};
+		#if {$corpses[coffin] > 0} {#cat corpse_string_plain { C: $corpses[coffin]}};
+		#if {$corpses[inventory] > 0} {#cat corpse_string_plain { I: $corpses[inventory]}};
+		#if {$corpses[smuggle] > 0} {#cat corpse_string_plain { S: $corpses[smuggle]}};
+		#if {$corpses[freezer] > 0} {#cat corpse_string_plain { F: $corpses[freezer]}};
+		#if {$corpses[cooler] > 0} {#cat corpse_string_plain { Clr: $corpses[cooler]}};
+		#if {$corpses[servant] > 0} {#cat corpse_string_plain { Srv: $corpses[servant]}};
+		#if {$corpses[golem] > 0} {#cat corpse_string_plain { Gol: $corpses[golem]}};
+		#format corpse_string_plain {%p} {$corpse_string_plain};
 		#if {"$draw[caption][active]" == "on"} {_caption_data_corpses};
-	};
+	} {0.1};
 };
 
 #NOP -- Corpse use order is:  Coffin -> Freezer -> Cooler -> Golem/Servant -> Inventory -> Smuggle;
@@ -299,16 +349,46 @@
 };
 
 #NOP -- Inventory overrides.  These actions update the count when you check inventory;
-#action {%*Death's Freezer%*\(%d corpses\)} {
+#NOP -- Your own listing is indented, " 1 *Death's Freezer (50 corpses)." or " *Death's Freezer (50 corpses)".;
+#NOP -- Looking at someone lists theirs with no indent, so it doesn't count as yours.;
+#NOP -- Priority 1 so it runs before the inventory corpse counter below, which also matches "(50 corpses).";
+#NOP -- In a shop i is the shop's price list instead, "44 : *Death's Freezer (50 corpses)   keeping", which counts too.;
+#NOP -- Without that a sell trip's i in a shop cleared the freezer from the caption.;
+#action {^{\s+(?:\d+\s+)?\*?|\d+ +: \*?}Death's Freezer \({\d+} corpses\)} {
 	#var inventory[freezer] 1;
 	#if $corpse_check {
-		#if {%3 != $corpses[freezer]} {
-			#var corpses[freezer] %3;
+		#if {%2 != $corpses[freezer]} {
+			#var corpses[freezer] %2;
 		};
 	};
-} {2};
+} {1};
 
-#NOP -- Normal Coffin
+#NOP -- Giving the freezer away. The game only answers "Ok.", so watch for that for a few seconds after;
+#NOP -- a "give freezer to <name>" and clear the freezer from the caption. Any other give is sent as typed.;
+#alias {give} {
+	#regex {%0} {{^(?i)(?:death's )?freezer to \S+}} {
+		#action {^Ok.$} {
+			#unaction {^Ok.$};
+			#var inventory[freezer] 0;
+			#var corpses[freezer] 0;
+			_update_corpse_string;
+		} {1};
+		#delay 3 {#unaction {^Ok.$}};
+	};
+	#send {give %0};
+};
+
+#NOP -- Run by the i alias once the listing is done;
+#NOP -- No freezer, e.g. it was given away: clear its corpse count from the caption;
+#alias {.freezer_after_inventory} {
+	#if {"$inventory[freezer]" != "1" && "$corpses[freezer]" != "0"} {
+		#var corpses[freezer] 0;
+		_update_corpse_string;
+	};
+};
+
+#NOP -- Normal Coffin;
+#NOP -- [FULL] on the line means the coffin holds all it can, so that count is its max;
 #action {%*An enchanted coffin (%d %*.$} {
 	#var inventory[coffin] 1;
 	#if $corpse_check {
@@ -316,6 +396,31 @@
 			#var corpses[coffin] %2;
 		};
 	};
+	#regex {%3} {[FULL]} {
+		#var corpses[coffin] %2;
+		#var corpses[coffin_max] %2;
+	};
+} {2};
+
+#NOP -- The Pinnacle Morgue's answers to donate coffin. Only corpses donated from the coffin count for coffin;
+#NOP -- upgrades. Cloned corpses (the Mask of Gemino Mortis copies) are refused and stay in the coffin, and;
+#NOP -- morgue_reply tells a donate trip what happened: accepted, refused (some stayed) or empty;
+#var morgue_reply {{accepted}{0}{refused}{0}{empty}{0}};
+#action {^The Mortician says: Your generous donation of %* corpse} {
+	#var morgue_reply[accepted] 1;
+	#var corpses[coffin] 0;
+	_update_corpse_string;
+} {2};
+#action {^The Mortician says: Hrm, perusing your coffin, I only see unsuitable} {
+	#var morgue_reply[refused] 1;
+} {2};
+#action {^The Mortician says: Sorry I can not accept %* of your corpses as they} {
+	#var morgue_reply[refused] 1;
+} {2};
+#action {^The Mortician says: But, your coffin is empty} {
+	#var morgue_reply[empty] 1;
+	#var corpses[coffin] 0;
+	_update_corpse_string;
 } {2};
 
 #NOP -- Coffin for Necromancers;
@@ -376,10 +481,16 @@
 #action {^Your coffin flashes as its capacity expands!$} {#var corpses[coffin_max] 99} {2};
 #action {^The coffin is full!$} {
 	#var corpses[coffin_max] $corpses[coffin];
-	checkStrategy {coffinRun} {
+	checkStrategy {coffinDonate} {
 		.pause;
 		#NOP -- Once out of combat, donate coffin;
-		#ticker coffinRun {#if !$$incombat {dcoffin;#unticker coffinRun}} {2};
+		#ticker coffinDonate {#if !$$incombat {dcoffin;#unticker coffinDonate}} {2};
+	};
+
+	checkStrategy {coffinSell} {
+		.pause;
+		#NOP -- Once out of combat, donate coffin;
+		#ticker coffinSell {#if !$$incombat {scoffin;#unticker coffinSell}} {2};
 	};
 
 	checkStrategy {donate_water1} {
@@ -388,14 +499,25 @@
 		#ticker waterRun {#if !$$incombat {donate_water2;#unticker waterRun}} {2};
 	};
 
+	checkStrategy {fai_water} {
+		.pause;
+		#NOP -- Once out of combat, fai coffin;
+		#ticker faiWater {#if !$$incombat {fai_water;#unticker faiWater}} {2};
+	};
+
 } {2};
 
 #action {^All your corpses are already bigger than what is here.$} {
 	#var corpses[coffin_max] $corpses[coffin];
-	checkStrategy {coffinRun} {
+	checkStrategy {coffinDonate} {
 		.pause;
 		#NOP -- Once out of combat, donate coffin;
-		#ticker coffinRun {#if !$$incombat {dcoffin;#unticker coffinRun}} {2};
+		#ticker coffinDonate {#if !$$incombat {dcoffin;#unticker coffinDonate}} {2};
+	};
+	checkStrategy {coffinSell} {
+		.pause;
+		#NOP -- Once out of combat, donate coffin;
+		#ticker coffinSell {#if !$$incombat {scoffin;#unticker coffinSell}} {2};
 	};
 } {2};
       
@@ -404,6 +526,15 @@
 #act {frame causing it to get sucked in!$} {#line gag;#math {corpses[freezer]} {$corpses[freezer] + 1};} {2};
 #act {^You shake the frame and out drops} {#line gag;#if {$toggles[corpse_echo]} {#echo {<169>Freezer: -1 corpse}};#math {corpses[freezer]} {$corpses[freezer] - 1};} {2};
 #act {^There are no corpses in the freezer!$} {#var corpses[freezer] 0} {2};
+#NOP -- slab's reply when the freezer is full. The count from the lines above can drift below 50, and a cooler;
+#NOP -- step that waits for a full freezer then never runs, so this reply sets it;
+#act {^The freezer can hold no more corpses!$} {
+	#var inventory[freezer] 1;
+	#if {$corpses[freezer] != 50} {
+		#var corpses[freezer] 50;
+		_update_corpse_string;
+	};
+} {2};
 #act {^There is no reason to 'deslab' here.$} {#var corpses[freezer] 0;#var inventory[freezer] 0} {2};
 #act {^There is no reason to 'slab' here.$} {#var corpses[freezer] 0;#var inventory[freezer] 0} {2};
 
@@ -444,35 +575,246 @@
 
 #NOP -- Corpse Management Tech Ultra-Cooler;
 #act {^You activate the Ultra-Cooler to retrieve} {#math corpses[cooler] {$corpses[cooler] - 1}} {2};
+#NOP -- When a corpse was refused and a different one went in (a second corpse in the room, picked up by;
+#NOP -- the next cooler step), the refused one is still in your hands. Try it once more, it is the newest;
+#NOP -- corpse you hold again, so "cooler corpse" picks it;
 #act {^You place the %* into the Ultra-Cooler} {
+	#var inventory[cooler] 1;
+	#var cooler_emptied 0;
+	#var cooler_bag_drop 0;
 	#math corpses[cooler] {$corpses[cooler] + 1};
 	.corpses_inventory -1;
+	#if {"$cooler_refused" == ""} {
+		#return;
+	};
+	#format {cooler_placed} {%l} {%1};
+	#if {"$cooler_placed" == "$cooler_refused" || $cooler_refused_tries >= 1} {
+		.cooler_refused_clear;
+		#return;
+	};
+	#math cooler_refused_tries {$cooler_refused_tries + 1};
+	cooler corpse;
 } {2};
-#act {^There is no more room in the Ultra-Cooler} {#var corpses[cooler] 50} {2};
+#act {^There is no more room in the Ultra-Cooler} {
+	#var corpses[cooler] 50;
+	#var cooler_bag_drop 0;
+	.cooler_refused_clear;
+} {2};
+
+#alias {.cooler_refused_clear} {
+	#undelay {cooler_refused};
+	#var cooler_refused {};
+	#var cooler_refused_tries 0;
+};
+
+#NOP -- .cooler_get_all: empty the corpse before it goes in the cooler. A bag of devouring that comes out;
+#NOP -- of it gets dropped, since it destroys what is put in it. Each item shows as "<item>: Ok." and the cooler's;
+#NOP -- reply comes after them, which ends the window (2 seconds at most). put prints "You put X in Y." so;
+#NOP -- bagging loot never sets it off, and your own bags are never dropped;
+#NOP -- In the areas of stone_areas a mob can carry the black stone, which grafts to your hand when taken. So there the;
+#NOP -- corpse goes to the cooler as it is, and only when the cooler refuses it does .cooler_stone_check look;
+#NOP -- inside before emptying it;
+#var stone_areas {{Chaotic Sewers}{1}{Crystal Tunnel}{1}};
+#alias {.cooler_get_all} {
+	#if {"$area" != "" && &{stone_areas[$area]}} {
+		#return;
+	};
+	.cooler_empty;
+};
+
+#alias {.cooler_empty} {
+	#var cooler_bag_drop 1;
+	get all from corpse;
+	#delay {cooler_bag_drop} {#var cooler_bag_drop 0} {2};
+};
+
+#NOP -- .cooler_stone_check: examine the corpse you hold, then send coolerlookdone, a word the game doesn't know.;
+#NOP -- Its "There is no reason to" reply comes after every line of the examine, so that ends it. A black;
+#NOP -- stone in it means drop the corpse, otherwise empty it and try the cooler again. A glance can't end it,;
+#NOP -- since the corpsetrig's own glance can come back before the examine does. The stone only counts once;
+#NOP -- the examine's "It contains:" line is seen, since a black stone on the floor shows in the room glance too.;
+#NOP -- examine corpse and drop corpse both pick the same corpse, so the one checked is the one dropped;
+#NOP -- cooler_stone_after: a command to run after a black stone corpse is dropped, like cast corpse blast.;
+#NOP -- Empty does nothing. Set it in your own character files;
+#var cooler_stone_after {};
+#var cooler_looking 0;
+#var cooler_contents 0;
+#var cooler_stone 0;
+#alias {.cooler_stone_check} {
+	#var cooler_looking 1;
+	#var cooler_contents 0;
+	#var cooler_stone 0;
+	#line quiet #action {^%sIt contains:$} {#var cooler_contents 1} {1};
+	#line quiet #action {%i{black stone|stone of grafting}} {
+		#if {$cooler_contents} {
+			#var cooler_stone 1;
+		};
+	} {1};
+	examine corpse;
+	#send {coolerlookdone};
+	#delay {cooler_look} {
+		#if {$cooler_looking} {
+			#var cooler_stone 1;
+			.cooler_stone_done {no reply to look in corpse};
+		};
+	} {5};
+};
+
+#action {^There is no reason to 'coolerlookdone' here.$} {
+	#line gag;
+	#if {$cooler_looking} {
+		.cooler_stone_done {a black stone is in this corpse};
+	};
+} {1};
+
+#alias {.cooler_stone_done} {
+	#undelay {cooler_look};
+	#line quiet #unaction {^%sIt contains:$};
+	#line quiet #unaction {%i{black stone|stone of grafting}};
+	#var cooler_looking 0;
+	#var cooler_contents 0;
+	#if {$cooler_stone} {
+		#var cooler_emptied 0;
+		#echo {<faa>Cooler: %1, dropping it instead of emptying it.<088>};
+		.cooler_refused_clear;
+		drop corpse;
+		#if {"$cooler_stone_after" != ""} {
+			$cooler_stone_after;
+		};
+	} {
+		.cooler_empty;
+		cooler corpse;
+	};
+};
+
+#NOP -- Only a bag that eats what you put in it is dropped, and only by its full name. Plain bag means whichever;
+#NOP -- bag is on top, so once the looted one is bagged away it would drop one of your own bags, kept or not.;
+#NOP -- Also does what the general "Ok." action in common/actions.tin does, since only one action fires per line;
+#act {^Bag of Devouring: Ok.$} {
+	#var inventory[encumberance] 0;
+	#if {$cooler_bag_drop} {
+		drop bag of devouring;
+	};
+} {2};
+
+#NOP -- A corpse that still holds the mob's things, even a few coins, won't go in the cooler.;
+#NOP -- The game says "<name> is too unwieldy to fit in the Ultra-Cooler with everything else it has on it.";
+#NOP -- Empty the corpse and try once more. A second refusal stops, so it can't loop.;
+#act {^%* is too unwieldy to fit in the Ultra-Cooler} {
+	#if {$cooler_emptied} {
+		#var cooler_emptied 0;
+		.cooler_refused_clear;
+		#return;
+	};
+	#var cooler_emptied 1;
+	#format {cooler_refused} {%l} {%1};
+	#delay {cooler_refused} {.cooler_refused_clear} {10};
+	#if {"$area" != "" && &{stone_areas[$area]}} {
+		.cooler_stone_check;
+		#return;
+	};
+	.cooler_empty;
+	cooler corpse;
+} {2};
 #act {^The cooler does not contain a corpse.$} {#var corpses[cooler] 0} {2};
+
+#NOP -- Track whether you own a cooler, so corpsetrig cooler steps don't pick up a corpse they can't store;
+#NOP -- Inventory line: normal is " 1 *Tech Ultra-Cooler." and necro is " *Tech Ultra-Cooler" (see kayos.tin);
+#NOP -- In a shop i is the shop's price list, "36 : *Tech Ultra-Cooler   keeping", which counts too;
+#act {^{\s*(?:\d+\s+)?\*?|\d+ +: \*?}Tech Ultra-Cooler{\.?(?: +(?:keeping|\d+))? *}$} {#var inventory[cooler] 1} {2};
+#act {^That is not here or it is uninteresting. (cooler?)$} {
+	#var inventory[cooler] 0;
+	#var corpses[cooler] 0;
+} {2};
+#act {^There is no reason to '{cooler|uncooler}' here.$} {
+	#var inventory[cooler] 0;
+	#var corpses[cooler] 0;
+} {2};
+#act {^You decide Tech Ultra-Cooler isn't worth keeping} {
+	#var inventory[cooler] 0;
+	#var corpses[cooler] 0;
+} {2};
+
+#NOP -- Someone hands you a cooler, e.g. "Vivi gives cooler to you." The word is whatever they typed, so;
+#NOP -- only cooler words match, and examine settles it: a real cooler gets counted, anything else gets "not here";
+#act {^%w gives {(?i)(?:tech )?(?:ultra-?)?cooler} to you.$} {examine cooler} {2};
+
+#NOP -- Run by the i alias once the listing is done;
+#NOP -- No cooler: clear its corpse count from the caption. Cooler: examine it so the count is always fresh;
+#alias {.cooler_after_inventory} {
+	#if {"$inventory[cooler]" != "1"} {
+		#if {"$corpses[cooler]" != "0"} {
+			#var corpses[cooler] 0;
+			_update_corpse_string;
+		};
+		#return;
+	};
+	.cooler_examine_quiet;
+};
+
+#NOP -- Examine the cooler with its output gagged, for the i alias only. A manual examine cooler is never gagged;
+#NOP -- These are #gag, not #action, so the counting actions above still see every line;
+#alias {.cooler_examine_quiet} {
+	#class cooler_quiet kill;
+	#class cooler_quiet open;
+	#gag {^%s%?Tech Ultra-Cooler$};
+	#gag {{^\s*$}};
+	#gag {^The Tech Ultra-Cooler. It is large and oblong. The top of it is made};
+	#gag {^out of a dull white plastic, while the sides and bottom are a dull blue};
+	#gag {^plastic. There are small dials and lights on one side, which appear to};
+	#gag {^operate automatically to maintain a cold storage temperature within};
+	#gag {^the Ultra-Cooler. It would appear that you could put certain things};
+	#gag {^in it for long term cold storage by 'cooler <item>' and removing};
+	#gag {^cooled items by 'uncooler <item>'. The Tech Ultra-Cooler contains:$};
+
+	#NOP -- Contents only after the contains line: any corpse, and any preserved one whatever its bar or size;
+	#action {^cooled items by 'uncooler <item>'. The Tech Ultra-Cooler contains:$} {
+		#class cooler_quiet open;
+		#gag {{^~?The (?:.+ )?(?:corpse|remains) of .+$}};
+		#gag {{^~?(?:[\[(][|*\-]+[\])] |.*a preserved, ).*(?:corpse|remains)}};
+		#class cooler_quiet close;
+	} {2};
+
+	#NOP -- The weight line ends the examine;
+	#action {{^(?:It looks .+\.|It doesn't look too heavy\.|It would take considerable effort to lift this\.|You'll most likely herniate a disc lifting this.*)$}} {
+		#line gag;
+		#delay {cooler_quiet} {#class cooler_quiet kill} {0};
+	} {2};
+	#class cooler_quiet close;
+
+	examine cooler;
+	#NOP -- Backup in case the examine never arrives;
+	#delay {cooler_quiet} {#class cooler_quiet kill} {3};
+};
 
 #act {^The Tech Ultra-Cooler. It is large and oblong. The top of it is made} {
 	#var inventory[cooler] 1;
 	#var corpses[cooler] 0;
 	#var cooler_update 1;
-	#action {{^The (.*)(corpse|remains) of (.*)}} {
+	#NOP -- A ~ in front means the corpse is kept;
+	#action {{^~?The (.*)(corpse|remains) of (.*)}} {
 		#if $cooler_update {#math corpses[cooler] {$corpses[cooler] + 1}};
 	} {6};
-	#action {{(.*) a preserved, (.*) of (.*)}} {
+	#NOP -- Any preserved corpse: a bar of any length in front, or "a preserved," in the line, any size or name;
+	#NOP -- e.g. "(---|-) a preserved, sliced up corpse of Hockey Fan." and bar only "(-|---) corpse.";
+	#NOP -- One pattern, so a line is only counted once;
+	#action {{^~?(?:[\[(][|*\-]+[\])] |.*a preserved, ).*(?:corpse|remains)}} {
 		#if $cooler_update {#math corpses[cooler] {$corpses[cooler] + 1}};
 	} {6};
 	#delay 2 {
 		#var cooler_update 0;
-		#unaction {{^The (.*)(corpse|remains) of (.*)}};
-		#unaction {{(.*) a preserved, (.*) of (.*)}};
+		#unaction {{^~?The (.*)(corpse|remains) of (.*)}};
+		#unaction {{^~?(?:[\[(][|*\-]+[\])] |.*a preserved, ).*(?:corpse|remains)}};
+		_update_corpse_string;
 	};
 } {2};
 
 #NOP -- Corpse Management INVENTORY;
-#act {^You drop %* {corpse|remains}%*.$} {.corpses_inventory -1} {2};
-#act {^%* {corpse|remains}%*: Taken.} {.corpses_inventory +1} {2};
-#act {^%* {corpse|remains}%*: Ok.$} {.corpses_inventory +1} {2};
-#act {^%s%+1..d %* {corpse|remains}%*.$} {#if $corpse_check {.corpses_inventory +%2}} {2};
+#NOP -- "A bone from a corpse" is an item and no corpse, so a name that ends in "from a corpse" is never counted.;
+#act {^You drop %* {corpse|remains}{(?<!from a corpse)}%*.$} {.corpses_inventory -1} {2};
+#act {^%* {corpse|remains}{(?<!from a corpse)}%*: Taken.} {.corpses_inventory +1} {2};
+#act {^%* {corpse|remains}{(?<!from a corpse)}%*: Ok.$} {.corpses_inventory +1} {2};
+#act {^%s%+1..d %* {corpse|remains}{(?<!from a corpse)}%*.$} {#if $corpse_check {.corpses_inventory +%2}} {2};
 #act {%*Encumberance%s\[%s%d\/%s%d|%*%\|%s%dc]%*} {
 	#if $corpse_check {
 		#if {%9 != $corpses[inventory]} {

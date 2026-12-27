@@ -3,8 +3,35 @@
 
 #NOP -- 3kdb alias library with separated listing and description features;
 
+#NOP Word-wrap the description so continuation lines stay under the description column;
 #alias format_3kdblibrary {
-    #format {command_name} {  <cff>%-20s  <deb>%-60s<088>} {%1} {%2};
+    #screen get cols lib_cols;
+    #if {&screen[width] && &split[right]} {
+        #math lib_cols {$screen[width] - $split[left] - $split[right]};
+    };
+    #math lib_width {$lib_cols - 25};
+    #if {$lib_width < 20} {#var lib_width 20};
+    #var lib_name {%1};
+    #var lib_line {};
+    #var lib_desc {%2};
+    #replace lib_desc { } {;};
+    #foreach {$lib_desc} {lib_word} {
+        #format lib_len {%L} {$lib_line};
+        #if {$lib_len == 0} {
+            #var lib_line {$lib_word};
+        } {
+            #format lib_len {%L} {$lib_line $lib_word};
+            #if {$lib_len > $lib_width} {
+                #format {command_name} {  <cff>%-20s  <deb>%s<088>} {$lib_name} {$lib_line};
+                #echo $command_name;
+                #var lib_name {};
+                #var lib_line {$lib_word};
+            } {
+                #var lib_line {$lib_line $lib_word};
+            };
+        };
+    };
+    #format {command_name} {  <cff>%-20s  <deb>%s<088>} {$lib_name} {$lib_line};
     #echo $command_name;
 };
 
@@ -13,81 +40,230 @@
     #echo $command_name;
 };
 
-#alias library3kdb {
+#NOP Usage help, printed after the listing so it is on screen when the list ends;
+#alias dblib_help {
+    #echo {};
+    #echo {<ccf>  ---------------------------------------    <088>};
+    #echo {<ceb>       For more info: dbinfo <alias> <088>};
+    #echo {<cfc>  Sort using filters: dblib <filter> <088>};
+    #echo {    <fff>Filters:  <eaf>eternal rolm crafting mapping<088>};
+    #echo {                <eaf>chaos fantasy science guild misc<088>};
+    #echo {                   <eaf>corpse combat profession debug<088>};
+    #echo {                      <eaf>trackers bot mip<088>};
+    #echo {<cfc>  Short filters work too: <eaf>dblib cra<cfc> (any 3+ letters of a filter)<088>};
+    #echo {<cfc>  Guild aliases: <eaf>dblib jug<cfc> (any 3+ letters of a guild)<088>};
+    #echo {<cfc>  Search alias names: <eaf>dblib bag<cfc> (any letters in the name)<088>};
+    #echo {<ccf>  ---------------------------------------    <088>};
+    #echo {<ceb> Use <bca>%1<ceb> for all aliases %2<088>};
+};
+
+#NOP Pick how to search for word %1. An exact filter lists that filter.
+#NOP Else 3+ letters of a guild (jug, jugger, juggernaut) list that guild's aliases.
+#NOP Guilds come from common/guilds/<guild>/ locations.
+#NOP Else 3+ letters of a filter (cra, craft) list that filter.
+#NOP Else it searches alias names. lib_names 1 also lists names holding the word.
+#alias dblib_mode {
+    #var lib_mode {name};
+    #var lib_type {};
+    #var lib_guild {};
+    #var lib_names 1;
+    #format lib_find {%l} {%1};
+    #loop 1 &library3kdb_type[] i {
+        #if {"$lib_find" == "$library3kdb_type[$i]"} {
+            #var lib_mode {type};
+            #var lib_type {$lib_find};
+            #var lib_names 0;
+        };
+    };
+    #var lib_other {};
+    #format lib_len {%L} {%1};
+    #if {"$lib_mode" == "name" && $lib_len >= 3} {
+        #loop 1 &library3kdb_location[] i {
+            #if {"$lib_guild" == ""} {
+                #var lib_dir {};
+                #regex {$library3kdb_location[$i]} {common/guilds/{[a-z-]+}/} {
+                    #var lib_dir {&1};
+                };
+                #regex {$lib_dir} {^$lib_find} {
+                    #var lib_guild {$lib_dir};
+                    #var lib_mode {guild};
+                };
+            };
+        };
+        #if {"$lib_mode" == "name"} {
+            #loop 1 &library3kdb_type[] i {
+                #if {"$lib_type" == ""} {
+                    #regex {$library3kdb_type[$i]} {^$lib_find} {
+                        #var lib_type {$library3kdb_type[$i]};
+                        #var lib_mode {type};
+                    };
+                };
+            };
+        };
+        #NOP Other guilds' entries are not loaded (see the #if blocks below), remember the name for a hint;
+        #if {"$lib_guild" == ""} {
+            #foreach {$library3kdb_guilds[%*]} {lib_dir} {
+                #if {"$lib_other" == ""} {
+                    #regex {$lib_dir} {^$lib_find} {
+                        #var lib_other {$lib_dir};
+                    };
+                };
+            };
+        };
+    };
+};
+
+#NOP Guild folders under common/guilds, for the not-your-guild hint;
+#list library3kdb_guilds create {adventurer;angel;bard;bladesinger;breed;changeling;cyborg;elemental;eternal;fremen;gentech;jedi;juggernaut;knight;knights-zorb;mage;monk;necromancer;priest;psicorps;sii};
+
+#NOP Set lib_hit for library entry %1 under lib_mode.
+#NOP 1 = filter or guild match, or in name mode a name starting with the word.
+#NOP 2 = any other name holding the word (only when lib_names is 1). Else 0.
+#NOP Guild mode also keeps common/guilds/GUILD/ entries, which apply to every guild;
+#alias dblib_hit {
+    #var lib_hit 0;
+    #format lib_lname {%l} {$library3kdb_name[%1]};
+    #if {"$lib_mode" == "type"} {
+        #if {"$lib_type" == "$library3kdb_type[%1]"} {
+            #var lib_hit 1;
+        };
+    };
+    #elseif {"$lib_mode" == "guild"} {
+        #regex {$library3kdb_location[%1]} {common/guilds/{$lib_guild|GUILD}/} {
+            #var lib_hit 1;
+        };
+    };
+    #else {
+        #regex {$lib_lname} {^$lib_find} {
+            #var lib_hit 1;
+        };
+    };
+    #if {$lib_hit == 0 && $lib_names} {
+        #regex {$lib_lname} {$lib_find} {
+            #var lib_hit 2;
+        };
+    };
+};
+
+#NOP Sort the matches for word %1 into lib_main and lib_more (entry numbers);
+#alias dblib_collect {
+    dblib_mode {%1};
+    #list lib_main clear;
+    #list lib_more clear;
+    #loop 1 &library3kdb_name[] i {
+        dblib_hit {$i};
+        #if {$lib_hit == 1} {
+            #list lib_main add {$i};
+        };
+        #elseif {$lib_hit == 2} {
+            #list lib_more add {$i};
+        };
+    };
+    #math lib_total {&lib_main[] + &lib_more[]};
+};
+
+#alias dblib {
     #var tmpFlag 1;
-    #var totalType 0;
     #if {"%1" == ""} {
         #var tmpFlag 0;
         #echo {<ccf>  -------<088>           <ffa>3kdb<088>           <ccf>-------<088>};
-        #echo {<ccf>  -------    <ffa>ALIAS LIBRARY<088> <fff>(&library3kdb_name[])<088>  <ccf>-------    <088>};
-        #echo {<ceb>       For more info: 3kdbinfo <alias> <088>};
-        #echo {<cfc>  Sort using filters: library3kdb <filter> <088>};
-        #echo {    <fff>Filters:  <eaf>eternal rolm crafting mapping<088>};
-        #echo {                <eaf>chaos fantasy science guild misc<088>};
-        #echo {                   <eaf>corpse combat profession debug<088>};
-        #echo {                      <eaf>trackers bot mip<088>};
-        #echo {<ccf>  ---------------------------------------    <088>};
-        #echo {<ceb> Use <bca>library3kdb1<ceb> for all aliases without description<088>};
+        #echo {<ccf>  -------    <ffa>ALIAS LIBRARY<088>    <ccf>-------    <088>};
         #echo {};
         format_3kdblibrary {Alias} {Description};
         #loop 1 &library3kdb_name[] i {
             format_3kdblibrary {$library3kdb_name[$i]} {$library3kdb_desc[$i]};
         };
+        #echo {\n<ccf>  Total of &library3kdb_name[] aliases returned.        <088>};
     } {
-        #format tmpType {%u} {%1};
-        #echo {<ccf>  -------        $tmpType ALIASES       -------    <088>};
-        format_3kdblibrary {Alias} {Description};
-        #loop 1 &library3kdb_type[] i {
-            #if {"%1" == "$library3kdb_type[$i]"} {
-                #var tmpFlag 0;
-                format_3kdblibrary {$library3kdb_name[$i]} {$library3kdb_desc[$i]};
-                #math totalType {$totalType + 1};
+        dblib_collect {%1};
+        #if {$lib_total} {
+            #var tmpFlag 0;
+        };
+        #format tmpFind {%u} {%1};
+        #if {"$lib_mode" == "name"} {
+            #echo {<ccf>  -------    ALIASES WITH $tmpFind IN THE NAME    -------    <088>};
+            format_3kdblibrary {Alias} {Description};
+            #foreach {$lib_main[%*]} {n} {
+                format_3kdblibrary {$library3kdb_name[$n]} {$library3kdb_desc[$n]};
+            };
+            #foreach {$lib_more[%*]} {n} {
+                format_3kdblibrary {$library3kdb_name[$n]} {$library3kdb_desc[$n]};
+            };
+            #echo {\n<ccf>  Total of $lib_total aliases with $tmpFind in the name returned.        <088>};
+        } {
+            #if {"$lib_mode" == "guild"} {
+                #format tmpType {%u} {$lib_guild};
+            } {
+                #format tmpType {%u} {$lib_type};
+            };
+            #echo {<ccf>  -------        $tmpType ALIASES       -------    <088>};
+            format_3kdblibrary {Alias} {Description};
+            #foreach {$lib_main[%*]} {n} {
+                format_3kdblibrary {$library3kdb_name[$n]} {$library3kdb_desc[$n]};
+            };
+            #echo {\n<ccf>  Total of &lib_main[] $tmpType aliases returned.        <088>};
+            #if {&lib_more[]} {
+                #echo {\n<ccf>  -------    ALSO WITH $tmpFind IN THE NAME    -------    <088>};
+                format_3kdblibrary {Alias} {Description};
+                #foreach {$lib_more[%*]} {n} {
+                    format_3kdblibrary {$library3kdb_name[$n]} {$library3kdb_desc[$n]};
+                };
+                #echo {\n<ccf>  Total of &lib_more[] more aliases with $tmpFind in the name.        <088>};
             };
         };
-        #echo {\n<ccf>  Total of $totalType $tmpType aliases returned.        <088>};
     };
     #if {$tmpFlag} {
         #echo {<ccf>  ---------------------------------------    <088>};
         #echo {<ccf>  No matches found for <eed>%1<def>.    <088>};
+        #if {"$lib_other" != ""} {
+            #echo {<ccf>  <eed>$lib_other<ccf> aliases only list while you are on $lib_other.    <088>};
+        };
         #echo {<ccf>  ---------------------------------------    <088>};
     };
+    dblib_help {dblib1} {without description};
 };
 
-#alias library3kdb1 {
+#alias dblib1 {
     #var tmpFlag 1;
     #if {"%1" == ""} {
         #var tmpFlag 0;
         #echo {<ccf>  -------<088>           <ffa>3kdb<088>           <ccf>-------<088>};
         #echo {<ccf>  -------    <ffa>ALIAS LIBRARY<088> <fff>(&library3kdb_name[])<088>  <ccf>-------    <088>};
-        #echo {<ceb>       For more info: 3kdbinfo <alias> <088>};
-        #echo {<cfc>  Sort using filters: library3kdb <filter> <088>};
-        #echo {    <fff>Filters:  <eaf>eternal rolm crafting mapping<088>};
-        #echo {                <eaf>chaos fantasy science guild misc<088>};
-        #echo {                   <eaf>corpse combat profession debug<088>};
-        #echo {                      <eaf>trackers bot mip<088>};
-        #echo {<ccf>  ---------------------------------------    <088>};
-        #echo {<ceb> Use <bca>library3kdb<ceb> for all aliases + description<088>};
         #echo {};
         format_3kdblibrary1 {Alias};
         #loop 1 &library3kdb_name[] i {
             format_3kdblibrary1 {     $library3kdb_name[$i]};
         };
     } {
+        dblib_collect {%1};
+        #if {$lib_total} {
+            #var tmpFlag 0;
+        };
         format_3kdblibrary1 {Alias};
-        #loop 1 &library3kdb_type[] i {
-            #if {"%1" == "$library3kdb_type[$i]"} {
-                #var tmpFlag 0;
-                format_3kdblibrary1 {     $library3kdb_name[$i]};
+        #foreach {$lib_main[%*]} {n} {
+            format_3kdblibrary1 {     $library3kdb_name[$n]};
+        };
+        #if {"$lib_mode" == "name"} {
+            #foreach {$lib_more[%*]} {n} {
+                format_3kdblibrary1 {     $library3kdb_name[$n]};
+            };
+        };
+        #elseif {&lib_more[]} {
+            #format tmpFind {%u} {%1};
+            #echo {\n<ccf>  Also with $tmpFind in the name:<088>};
+            #foreach {$lib_more[%*]} {n} {
+                format_3kdblibrary1 {     $library3kdb_name[$n]};
             };
         };
     };
     #if {$tmpFlag} {
         #echo {<ccf>  No matches found for <eed>%1<def>.    <088>};
     };
+    dblib_help {dblib} {+ description};
 };
 
-#NOP Check if alias exists in library3kdb and display info;
-#alias 3kdbinfo {
+#NOP Check if alias exists in dblib and display info;
+#alias dbinfo {
     #var alias_found 0;
     #loop 1 &library3kdb_name[] i {
         #if {"%0" == "$library3kdb_name[$i]"} {
@@ -141,6 +317,9 @@
 .add_library {summ2} {eternal} {summon another players party to CoT} {summ2 <playername>} {common/guilds/eternal/eternal.tin};
 .add_library {em} {eternal} {increase your stats upto a max of 50 percent for 1 hour} {'em'} {common/guilds/eternal/eternal.tin};
 .add_library {hw} {eternal} {xp bonus upto to a max of 32 percent for 1 hour} {'hw'} {common/guilds/eternal/eternal.tin};
+.add_library {caption-epowers} {eternal} {list every epower and which ones the caption shows - all shows every one, none empties it, default goes back to the standard ones} {caption-epowers or caption-epowers <all/none/default>} {common/guilds/eternal/eternal.tin};
+.add_library {caption-epower+} {eternal} {show an epower in the caption, full or short name} {caption-epower+ <power>} {common/guilds/eternal/eternal.tin};
+.add_library {caption-epower-} {eternal} {take an epower off the caption, it is still tracked} {caption-epower- <power>} {common/guilds/eternal/eternal.tin};
 
 #NOP -------------------------- Rolm Aliases ----------------------------------;
 
@@ -176,18 +355,62 @@
 #NOP -------------------------- Farming aliases ----------------------------------;
 
 .add_library {farmer-on} {crafting} {turn farmer script on} {'farmer-on'} {modules/crafting/crafting.tin};
-.add_library {farmer-off} {crafting} {turn farmer script off} {'farmer-off'} {modules/crafting/crafting.tin};
+.add_library {farmer-off} {crafting} {turn farmer script off, stop farming and remove everything it loaded} {'farmer-off'} {modules/crafting/crafting.tin};
+.add_library {farm} {crafting} {farmer commands and auto farming, after farmer-on, type farm alone for the list. farm chef / farm upto <level> farm only plants you can cook, farm chefcxp only those that still give chef progress} {farm <option>} {modules/crafting/farming/engine.tin};
+.add_library {farmhelp} {crafting} {farmer help, after farmer-on} {farmhelp <topic>} {modules/crafting/farming/help.tin};
+.add_library {farmapm} {crafting} {show or set the commands a minute auto-farming averages by resting between plants, after farmer-on, 0 turns rests off, saved per character} {farmapm <number>} {modules/crafting/farming/engine.tin};
+.add_library {farmtools} {crafting} {toggle: auto-farming reads the soil with the looks and tools every growth round and logs it to logs/farming.csv, after farmer-on} {farmtools} {modules/crafting/farming/engine.tin};
+.add_library {farmreport} {crafting} {each plant's plots from logs/farming.csv: harvests and growth rounds per strategy, after farmer-on} {farmreport [plant]} {modules/crafting/farming/engine.tin};
+.add_library {chef-on} {crafting} {turn the chef script on (chefcook, chefpick, chefreport, chefeat)} {'chef-on'} {modules/crafting/crafting.tin};
+.add_library {chef-off} {crafting} {turn the chef script off} {'chef-off'} {modules/crafting/crafting.tin};
+.add_library {chefcook} {crafting} {unstash, insert, name, cook and pick up a dish, logged to logs/cooking.csv with chef progress, after chef-on} {chefcook <ingredient> <time>, <ingredient> <time>} {modules/crafting/chef.tin};
+.add_library {chefpick} {crafting} {produce you can cook at your chef level, best for chef progress first, after chef-on} {chefpick} {modules/crafting/chef.tin};
+.add_library {chefreport} {crafting} {every logged cook: chef progress and effects per ingredient set, after chef-on} {chefreport} {modules/crafting/chef.tin};
+.add_library {chefeat} {crafting} {chefcook also eats each dish and logs its stat effects, after chef-on} {chefeat on|off} {modules/crafting/chef.tin};
+.add_library {chefauto} {crafting} {cook up to n dishes in a row (default 10), picking ingredients and insert times that gave the most chef progress and trying new ones, after chef-on. cxp: only ingredients that still give chef progress} {chefauto [n] [cxp] | stop} {modules/crafting/chef.tin};
+.add_library {farmcook} {crafting} {loads farmer and chef, then loops: farm chef, walk to the chef kitchen, chefauto until the produce runs out, farm again. Ends on farmcook stop, stopauto, chefauto stop, idle, or two kitchen visits that cooked nothing. farmcook cxp farms and cooks only what still gives chef progress} {farmcook [cxp|stop]} {modules/crafting/crafting.tin};
+.add_library {borrow-tomes} {crafting} {borrow a volume of every crafting tome} {borrow-tomes <1/2/3>} {modules/crafting/crafting.tin};
+.add_library {buy-tomes} {crafting} {buy a volume of every crafting tome} {buy-tomes <1/2/3>} {modules/crafting/crafting.tin};
+.add_library {box-tomes} {crafting} {get a volume of every crafting tome from your box} {box-tomes <1/2/3>} {modules/crafting/crafting.tin};
 
 #NOP -------------------------- Mapping Aliases ----------------------------------;
 
 .add_library {maphelp} {mapping} {echo map helper quick reference} {'maphelp'} {modules/map/maphelper.tin};
-.add_library {mapon} {mapping} {start live mapping: brief off, static off} {'mapon'} {modules/map/mapper.tin};
-.add_library {mapoff} {mapping} {stop live mapping: brief on, static on} {'mapoff'} {modules/map/mapper.tin};
+.add_library {mapon} {mapping} {start live mapping: saves your brief setting, then brief off and static off. Each new room gets its name, description and area when you step in, and a mapped room with a wrong name is renamed when its description matches} {'mapon'} {modules/map/mapper.tin};
+.add_library {mapoff} {mapping} {stop live mapping: your brief setting back, static on} {'mapoff'} {modules/map/mapper.tin};
 .add_library {mapsearch} {mapping} {search map rooms by name and note text} {mapsearch <text>} {modules/map/mapper.tin};
-.add_library {findhere} {misc} {finds where you are on the mud to correct map} {'findhere'} {modules/map/mapper.tin};
-.add_library {findhere2} {mapping} {narrow findhere by walking one exit direction} {findhere2 <direction>} {modules/map/mapper.tin};
+.add_library {ridestop} {mapping} {stop a ride (truck, shuttle, boat, or the search for the Chaos TV and the like), the rest of the walk is dropped} {ridestop} {common/map/rides.tin};
+.add_library {tvsearch} {mapping} {stop looking for the roaming Chaos TV on the way into Dexter's Laboratory or Dragonball Z} {tvsearch} {common/areas/chaos_tv.tin};
+.add_library {artdata} {misc} {lists every guild artifact with its guild, what it does and notes. A word after it keeps only the rows that have it, like a guild or an effect. artdata help explains it} {artdata, artdata <word> or artdata help} {common/eq/item_info.tin};
+.add_library {wddata} {misc} {lists every world drop with what it does and notes. A word after it keeps only the rows that have it. wddata help explains it} {wddata, wddata <word> or wddata help} {common/eq/item_info.tin};
+.add_library {idata} {misc} {looks up gear in 3kdb's own item data (weapons, armour, bags, light sources, potions and other items) plus what was learned in game: resists or damage by type, total, eq slot, binding, the area, mob and room it comes from and how to get there, and the full examine. On its own it lists every item in a table. Words find items by name, area, mob or note, a kind or slot word lists that one, kills 100k lists what drops from mobs of 100k class and up, random lists the identified items that are random drops and where those drop most, keys lists the keys and passcards with what they open and where they come from, cards and nocards list the items somebody examined or nobody did, unknown the ones with no area, mob or stats, a realm name or thief keeps the items from those areas, a number shows a row of the last list. idata help explains it} {idata, idata <words>, idata <slot>, idata kills <class, area or mob>, idata random <kind or words>, idata keys <words>, idata cards|nocards|unknown|thief|<realm> <words>, idata <number> or idata help} {common/eq/idata.tin};
+.add_library {emotes} {misc} {lists the souls (tap, jc, acp, club and the guild ones) that make other 3kdb players do something for you, which guild answers, and the toggle they need on} {'emotes'} {common/emotes.tin};
+.add_library {findhere} {misc} {finds where you are on the mud to correct map. It goes by the game's own room number first when that room is known, and otherwise by the room's name, description and exits} {'findhere'} {modules/map/findhere.tin};
+.add_library {findhere2} {mapping} {narrow findhere by walking one exit direction} {findhere2 <direction>} {modules/map/findhere.tin};
+.add_library {findhere-auto} {mapping} {findhere, then walk the exits that narrow it down until the room is found} {findhere-auto [steps] / findhere-auto stop} {modules/map/findhere.tin};
+.add_library {mapexplore} {mapping} {walk and map every unvisited room of an area, then save} {mapexplore [area] / mapexplore stop} {modules/map/mapper.tin};
 .add_library {loadmap} {mapping} {load mapper and maphelper then goto cursor vnum} {'loadmap'} {modules/map/map.tin};
-.add_library {hidemap} {mapping} {hide vtmap split and drawmap} {'hidemap'} {modules/map/map.tin};
+.add_library {rotate} {mapping} {Rejected Game: line the map and inductor/crack path up with the room you are in} {'rotate'} {common/map/rej_rotate.tin};
+.add_library {hidemap} {mapping} {hide the map and give its space to the side panel, go and bots still work, saved per character} {'hidemap'} {common/draw.tin};
+.add_library {showmap} {mapping} {show the map again after hidemap} {'showmap'} {common/draw.tin};
+.add_library {mapgo} {mapping} {move the map cursor to a speedrun without moving you} {mapgo <speedrun>} {modules/map/maphelper.tin};
+.add_library {mapsave} {mapping} {save common/map/3k_shared.map} {'mapsave'} {modules/map/maphelper.tin};
+.add_library {mapload} {mapping} {load common/map/3k_shared.map} {'mapload'} {modules/map/maphelper.tin};
+.add_library {mapname} {mapping} {rename the current room} {mapname <name>} {modules/map/maphelper.tin};
+.add_library {mapnote} {mapping} {set the current room note} {mapnote <note>} {modules/map/maphelper.tin};
+.add_library {mapsym} {mapping} {set the current room symbol} {mapsym <char>} {modules/map/maphelper.tin};
+.add_library {maparea} {mapping} {set area name for the current room} {maparea <name>} {modules/map/maphelper.tin};
+.add_library {mapexit} {mapping} {make an exit direction run a command} {mapexit <exit> <command>} {modules/map/maphelper.tin};
+.add_library {mapdig} {mapping} {new exit and room, optional second arg links back} {mapdig <dir> [new]} {modules/map/maphelper.tin};
+.add_library {mapdelete} {mapping} {delete an exit, unlinks and removes the room} {mapdelete <exit>} {modules/map/maphelper.tin};
+.add_library {mapunlink} {mapping} {unlink an exit from its destination} {mapunlink <exit>} {modules/map/maphelper.tin};
+.add_library {maplink} {mapping} {link an exit to a room vnum} {maplink <exit> <room#>} {modules/map/maphelper.tin};
+.add_library {mapinsert} {mapping} {insert a room} {mapinsert <room#>} {modules/map/maphelper.tin};
+.add_library {mapm} {mapping} {move the map cursor one step} {mapm <dir>} {modules/map/maphelper.tin};
+.add_library {infoPane} {mapping} {get current room info} {'infoPane'} {modules/map/maphelper.tin};
+.add_library {draw-map-side} {mapping} {draw the map below the chat window instead of beside it} {'draw-map-side'} {common/draw.tin};
+.add_library {draw-map-top} {mapping} {draw the map in its usual place at the top right} {'draw-map-top'} {common/draw.tin};
+.add_library {notelist} {mapping} {list every map room that has a note} {'notelist'} {modules/mip/room.tin};
 .add_library {voidlink} {mapping} {link exit to vnum and insert void between} {voidlink <dir> <vnum>} {modules/map/mapper.tin};
 .add_library {hmavoid} {mapping} {mark CoT portal exits avoided for pathing} {'hmavoid'} {modules/map/mapper.tin};
 .add_library {hmfollow} {mapping} {clear avoid flags on CoT portal exits} {'hmfollow'} {modules/map/mapper.tin};
@@ -200,8 +423,10 @@
 .add_library {mapfind} {mapping} {list rooms matching pattern in desc name and note} {mapfind pattern text} {modules/map/maphelper.tin};
 .add_library {mappath} {mapping} {map find path to pattern then path show} {mappath pattern text} {modules/map/maphelper.tin};
 .add_library {mapicons} {mapping} {echo unicode icon palette for map symbols} {'mapicons'} {modules/map/maphelper.tin};
-.add_library {go} {misc} {map run to speedrun} {go <speedrun>} {modules/map/maphelper.tin};
-.add_library {go_back} {mapping} {map run back to vnum saved by go alias} {'go_back'} {modules/map/maphelper.tin};
+.add_library {go} {misc} {map run to speedrun. Pauses a running bot first, and inside the Section Z game waits for a fight to end. Stops with a warning when the map is not in the room you are in} {go <speedrun>, go <speedrun> anyway to skip that check} {modules/map/maphelper.tin};
+.add_library {go-midway} {mapping} {up to the Houston platform, wait for the Midway shuttle and ride it, then run the command} {go-midway [command]} {modules/map/maphelper.tin};
+.add_library {go-borg} {mapping} {to the Borg Cubes start room, Midway shuttle and all (+borg does this itself)} {'go-borg'} {modules/map/maphelper.tin};
+.add_library {go_back} {mapping} {map run back to vnum saved by go alias, or where the bot paused. In the Catacombs it walks one step at a time and kills statues that block the way} {'go_back'} {modules/map/maphelper.tin};
 
 #NOP -------------------------- Chaos Aliases ----------------------------------;
 
@@ -211,16 +436,23 @@
 .add_library {makering-white} {chaos} {make a white ring - requires axe/2 white seeds/terras hammer} {'makering-white'} {common/areas/misc_common.tin};
 .add_library {makering-green} {chaos} {make a green ring - requires axe/2 green seeds/terras hammer} {'makering-green'} {common/areas/misc_common.tin};
 .add_library {charmbracelet} {chaos} {view charm bracelet options} {'charmbracelet'} {common/areas/charms.tin};
+.add_library {charmcheck} {chaos} {Lucky's charms: which of the 8 you have and where the missing ones are} {'charmcheck'} {common/areas/charms.tin};
+.add_library {crabpit} {fantasy} {Marble Plinths: gets the crab shell if you have none, then crabwalks against the contestant and the champion. Once you beat the champion it does the errand for the queen that makes the shell pristine} {'crabpit' or 'crabpit shell' to check for the shell or 'crabpit stop'} {common/areas/marbleplinths.tin};
+.add_library {tacoinfo} {chaos} {Death Taco: what goes in each taco you can assemble and what it gives, also shown when the deathtaco bot ends} {'tacoinfo'} {common/areas/deathtaco.tin};
+.add_library {charmgive} {chaos} {Lucky's charms: at Lucky with all 8, unkeep and give them one at a time} {'charmgive / charmgive force'} {common/areas/charms.tin};
+.add_library {sewers-in} {chaos} {Chaos Sewers: go in through the bowl, find where you landed and walk to the sewers bot start room} {sewers-in / sewers-in stop} {common/areas/chaos_sewers.tin};
 
 #NOP -------------------------- Fantasy Aliases ----------------------------------;
 
+.add_library {ejars} {fantasy} {Elemental Planes: which of the 4 jars you carry, and whether the winds are open in an altar room} {'ejars'} {common/areas/elementalplanes.tin};
 .add_library {gmaster} {fantasy} {Talk to the Grand Master} {'gmaster'} {common/areas/erah.tin};
 .add_library {shankey} {fantasy} {shansabyks key to unlock door} {'shankey'} {common/areas/misc_common.tin};
+.add_library {banu-help} {fantasy} {Mystic Cloak Helper Alias} {'banu-help'} {common/areas/erah.tin};
 .add_library {banu1} {fantasy} {Banu Step 1: search torch/get key} {'banu1'} {common/areas/erah.tin};
 .add_library {banu2} {fantasy} {Banu Step 2: search trees/east with key from step 1} {'banu2'} {common/areas/erah.tin};
 .add_library {banu3} {fantasy} {Banu Step 3: search pillar/fly/grab orb - orb 1} {'banu3'} {common/areas/erah.tin};
 .add_library {banu4} {fantasy} {Banu Step 4: search fountain/get journal} {'banu4'} {common/areas/erah.tin};
-.add_library {banu5} {fantasy} {Banu Step 5: search pathway/enter} {'banu5'} {common/areas/erah.tin};
+.add_library {banu5} {fantasy} {Banu Step 5: search pathway/enter, the map follows you into the hidden alcove} {'banu5'} {common/areas/erah.tin};
 .add_library {banu6} {fantasy} {Banu Step 6: chat with him/give journal to knight} {'banu6'} {common/areas/erah.tin};
 .add_library {banu7} {fantasy} {Banu Step 7: open powder/sprinkle powder/enter} {'banu7'} {common/areas/erah.tin};
 .add_library {banu8} {fantasy} {Banu Step 8: search ivy/get dynamite} {'banu8'} {common/areas/erah.tin};
@@ -230,15 +462,34 @@
 .add_library {banu11} {fantasy} {Banu Step 11: search statues/fly/pry orb/get orb - orb 2} {'banu11'} {common/areas/erah.tin};
 .add_library {banu12} {fantasy} {Banu Step 12: search sigil/north after giving orb 2 to guyahi} {'banu12'} {common/areas/erah.tin};
 .add_library {guy1} {fantasy} {enters code word} {'guy1'} {common/areas/erah.tin};
+.add_library {banshee-help} {fantasy} {Banshee Helper Alias} {'banshee-help'} {common/areas/erah.tin};
 .add_library {banshee_fear} {fantasy} {fear guardians} {'banshee_fear'} {common/areas/erah.tin};
 .add_library {banshee_dispel} {fantasy} {dispel magic} {'banshee_dispel'} {common/areas/erah.tin};
 .add_library {banshee_jar} {fantasy} {reads runes for code word} {'banshee_jar'} {common/areas/erah.tin};
+.add_library {knight6} {fantasy} {Knight's tour 6x6: starts the game, the solver auto runs on round 1} {knight6 / knight6 <col> <row>} {common/areas/erah.tin};
+.add_library {knight8} {fantasy} {Knight's tour 8x8: starts the game, the solver auto runs on round 1} {knight8 / knight8 <col> <row>} {common/areas/erah.tin};
+.add_library {winaxe} {fantasy} {Throwing axe game - plays, starts and throws 5 axes} {'winaxe'} {common/areas/erah.tin};
 .add_library {get-floaties} {fantasy} {Ganderei Cae: picks up floaties potion} {'get-floaties'} {common/areas/misc_common.tin};
+.add_library {challenge_all} {fantasy} {Underdark arena: challenge grundar, sholan, crae, aranow, heorki, noeque, yoeln, ghoti and delundar} {'challenge_all'} {common/areas/deep_mountain.tin};
 .add_library {startfishing} {fantasy} {start fishing} {'startfishing'} {common/areas/wsea_fishing.tin};
 .add_library {stopfishing} {fantasy} {stop fishing} {'stopfishing'} {common/areas/wsea_fishing.tin};
-.add_library {sopem1} {fantasy} {enter sopem part 1} {'sopem1'} {common/areas/serinth.tin};
-.add_library {sopem2} {fantasy} {enter sopem part 2} {'sopem2'} {common/areas/serinth.tin};
+.add_library {fishlog} {fantasy} {show your fishing journal, after startfishing} {'fishlog'} {common/areas/wsea_fishing.tin};
+.add_library {wsea} {fantasy} {Westersea mission helper: mission book, hand-ins, rep grind, guard work and the main line. wsea alone lists the commands} {wsea [command]} {common/areas/westersea.tin};
+.add_library {luc} {fantasy} {Serinth 2.0 Lucanus pieces: checks your inventory and shows each piece, its boss and wanted, carried or had. The +lucanus bot goes after the wanted ones. luc help lists every command} {luc [command]} {common/areas/lucanus.tin};
+.add_library {luc farm} {fantasy} {Lucanus bot: go after every piece, the ones you have too, for more copies. On or off, saved} {luc farm} {common/areas/lucanus.tin};
+.add_library {luc get} {fantasy} {Lucanus: add a piece to the wanted list, the +lucanus bot goes after it} {luc get <piece|all> - Ex: luc get ring} {common/areas/lucanus.tin};
+.add_library {luc skip} {fantasy} {Lucanus: take a piece off the wanted list (luc shows it SKIPPED), the +lucanus bot leaves it alone} {luc skip <piece|all> - Ex: luc skip ring} {common/areas/lucanus.tin};
+.add_library {luc have} {fantasy} {Lucanus: mark a piece you already have (luc shows it HAVE), the +lucanus bot leaves it alone} {luc have <piece|all> - Ex: luc have cloak} {common/areas/lucanus.tin};
+.add_library {luc next} {fantasy} {Lucanus bot: leave the boss it is on and go to the next one, it comes back to it after the other bosses} {luc next} {common/areas/lucanus.tin};
+.add_library {luc reset} {fantasy} {Lucanus: want every piece again, to run the whole set again (partway done or done)} {luc reset} {common/areas/lucanus.tin};
 .add_library {run_uk} {fantasy} {undead knight book and hunt loop} {'run_uk'} {common/areas/misc_common.tin};
+.add_library {hell-help} {fantasy} {Rastafan Hell: list the hell commands and what they do} {'hell-help'} {common/areas/rastafan_hell.tin};
+.add_library {hnext} {fantasy} {Rastafan Hell (Swirling Mists): one step toward the mountain, learning the week's exit names on the way, then scales the mountain} {'hnext'} {common/areas/rastafan_hell.tin};
+.add_library {hell} {fantasy} {Rastafan Hell: plane and this week's learned exit names. In the mists, n e s w u d send them (u n e head toward the mountain)} {'hell'} {common/areas/rastafan_hell.tin};
+.add_library {hellbot} {fantasy} {Rastafan Hell: start the hell stepper where you stand in the mists (+hell starts it from outside)} {'hellbot'} {common/areas/rastafan_hell.tin};
+.add_library {hellplane} {fantasy} {Rastafan Hell: say which plane you are on if hnext lost count} {hellplane <1-5>} {common/areas/rastafan_hell.tin};
+.add_library {hellclear} {fantasy} {Rastafan Hell: put n e s w u d and the exit words back to normal now (leaving the mists does it by itself)} {'hellclear'} {common/areas/rastafan_hell.tin};
+.add_library {hellreset} {fantasy} {Rastafan Hell: forget the learned exit names and learn them again} {'hellreset'} {common/areas/rastafan_hell.tin};
 
 #NOP -------------------------- Science Aliases ----------------------------------;
 
@@ -249,22 +500,12 @@
 .add_library {eat-caps1} {science} {swallow one blue capsule for balangool crafts} {'eat-caps1'} {common/areas/sectionz.tin};
 .add_library {eat-caps2} {science} {swallow blue and orange capsules} {'eat-caps2'} {common/areas/sectionz.tin};
 .add_library {eat-caps3} {science} {swallow blue orange and green capsules} {'eat-caps3'} {common/areas/sectionz.tin};
-.add_library {gool green-armour} {science} {make balangool green armour - requires 2 green capsules or stones} {'gool green-armour'} {common/areas/sectionz.tin};
-.add_library {gool green-helmet} {science} {make balangool green helmet - requires 2 green capsules or stones} {'gool green-helmet'} {common/areas/sectionz.tin};
-.add_library {gool green-gloves} {science} {make balangool green gloves - requires 2 green capsules or stones} {'gool green-gloves'} {common/areas/sectionz.tin};
-.add_library {gool green-boots} {science} {make balangool green boots - requires 2 green capsules or stones} {'gool green-boots'} {common/areas/sectionz.tin};
-.add_library {gool orange-armour} {science} {make balangool orange armour - requires 2 orange capsules or stones} {'gool orange-armour'} {common/areas/sectionz.tin};
-.add_library {gool orange-helmet} {science} {make balangool orange helmet - requires 2 orange capsules or stones} {'gool orange-helmet'} {common/areas/sectionz.tin};
-.add_library {gool orange-gloves} {science} {make balangool orange gloves - requires 2 orange capsules or stones} {'gool orange-gloves'} {common/areas/sectionz.tin};
-.add_library {gool orange-boots} {science} {make balangool orange boots - requires 2 orange capsules or stones} {'gool orange-boots'} {common/areas/sectionz.tin};
-.add_library {gool blue-armour} {science} {make balangool blue armour - requires 2 blue capsules or stones} {'gool blue-armour'} {common/areas/sectionz.tin};
-.add_library {gool blue-helmet} {science} {make balangool blue helmet - requires 2 blue capsules or stones} {'gool blue-helmet'} {common/areas/sectionz.tin};
-.add_library {gool blue-gloves} {science} {make balangool blue gloves - requires 2 blue capsules or stones} {'gool blue-gloves'} {common/areas/sectionz.tin};
-.add_library {gool blue-boots} {science} {make balangool blue boots - requires 2 blue capsules or stones} {'gool blue-boots'} {common/areas/sectionz.tin};
+.add_library {gool} {science} {make a balangool piece from 2 capsules or stones of one color, gool <color>-<slot> like gool green-helmet (green, orange or blue, armour, helmet, gloves or boots), plain gool shows the help} {'gool'} {common/areas/sectionz.tin};
 
 #NOP -------------------------- Profession Aliases ----------------------------------;
 
 .add_library {transmute_burn} {profession} {transmute crafting mats (type 'transmute_burn' for more help)} {'transmute_burn'} {modules/professions/transmuter.tin};
+.add_library {transmute_burn2} {profession} {This will attempt to transmute all items except ore} {'transmute_burn2'} {modules/profession/transmuter.tin};
 .add_library {refk} {profession} {buys a knife then reforges it and disposes of it} {'refk'} {modules/professions/reforger.tin};
 .add_library {refs} {profession} {buys a sword then reforges it and disposes of it} {'refs'} {modules/professions/reforger.tin};
 .add_library {ref} {profession} {reforge item Actype to defense} {ref <item> <ACtype>} {modules/professions/reforger.tin};
@@ -273,6 +514,11 @@
 .add_library {refk2} {profession} {reforger knife buy reforge dispose step two} {'refk2'} {modules/professions/reforger.tin};
 .add_library {transmute_ug} {profession} {upgrades items to the next quality tier} {'transmute_ug <jewel> <quality> Note: requires curly braces around <quality>'} {modules/professions/transmuter.tin};
 .add_library {transmute_ratios} {profession} {show transmuter ratios for jewels} {'transmute_ratios'} {modules/professions/transmuter.tin};
+.add_library {transmuter-stats} {profession} {transmuter color tracking} {'transmuter-stats'} {modules/profession/transmuter.tin};
+.add_library {.scrounge} {profession} {trappers: scrounge an item in your material order} {.scrounge <item>} {modules/professions/trapper.tin};
+.add_library {.scrounge-pref} {profession} {trappers: show your scrounge material order} {'.scrounge-pref'} {modules/professions/trapper.tin};
+.add_library {.scrounge+} {profession} {trappers: raise a material's priority} {.scrounge+ <metal/wood/hide>} {modules/professions/trapper.tin};
+.add_library {.scrounge-} {profession} {trappers: lower a material's priority} {.scrounge- <metal/wood/hide>} {modules/professions/trapper.tin};
 
 #NOP -------------------------- Guild hpbar setup ----------------------------------;
 
@@ -291,8 +537,8 @@
 .add_library {su3} {guild} {switch support mech to assault electric & defend mech} {'su3'} {common/guilds/juggernaut/aliases.tin};
 .add_library {summonmech} {guild} {summon a new support mech & into assault fire} {'summonmech'} {common/guilds/juggernaut/aliases.tin};
 .add_library {sd} {guild} {switch support mech into defend mode} {'sd'} {common/guilds/juggernaut/aliases.tin};
-.add_library {jugg_report} {guild} {echo gxp and mount lock summary from tracked rounds} {'jugg_report'} {common/guilds/juggernaut/aliases.tin};
-.add_library {reset_tracking} {guild} {clear gxp vars and mount counters used by jugg report} {'reset_tracking'} {common/guilds/juggernaut/aliases.tin};
+.add_library {jugg_report} {guild} {echo gxp, mount locks, missiles fired, clan powers used and support and truck levels gained from tracked rounds} {'jugg_report'} {common/guilds/juggernaut/aliases.tin};
+.add_library {reset_tracking} {guild} {clear the gxp, mount and guild counts used by jugg_report} {'reset_tracking'} {common/guilds/juggernaut/aliases.tin};
 .add_library {support_defense} {guild} {preset support mech to armor repair defend then support reset status} {'support_defense'} {common/guilds/juggernaut/aliases.tin};
 .add_library {support_offense} {guild} {preset support mech to powerplant mount assault fire then reset status} {'support_offense'} {common/guilds/juggernaut/aliases.tin};
 .add_library {donateSupport} {guild} {parse juggs2 list and donate support type to low-stim online juggs} {donateSupport optional type word default airdrop} {common/guilds/juggernaut/aliases.tin};
@@ -307,8 +553,8 @@
 .add_library {prots_MG} {guild} {cast major globe} {'prots_MG'} {common/guilds/mage/aliases.tin};
 .add_library {prots_mg} {guild} {cast minor globe} {'prots_mg'} {common/guilds/mage/aliases.tin};
 .add_library {prots_ms} {guild} {cast magnificent shield} {'prots_ms'} {common/guilds/mage/aliases.tin};
-.add_library {prots_pfe} {guild} {cast protection from evil} {'prots_pfe'} {common/guilds/mage/aliases.tin};
-.add_library {prots_pfg} {guild} {cast protection from good} {'prots_pfg'} {common/guilds/mage/aliases.tin};
+.add_library {prots_pfe} {guild} {swap to protection from evil: removes protection from good from your contingencies, depletes it, casts evil and puts back the same kind of contingency (maint moves its pick over too)} {'prots_pfe'} {common/guilds/mage/aliases.tin};
+.add_library {prots_pfg} {guild} {swap to protection from good: removes protection from evil from your contingencies, depletes it, casts good and puts back the same kind of contingency (maint moves its pick over too)} {'prots_pfg'} {common/guilds/mage/aliases.tin};
 .add_library {prots_rs} {guild} {cast rhino skin} {'prots_rs'} {common/guilds/mage/aliases.tin};
 .add_library {prots_ss} {guild} {cast stoneskin} {'prots_ss'} {common/guilds/mage/aliases.tin};
 .add_library {prots_shield} {guild} {cast shield} {'prots_shield'} {common/guilds/mage/aliases.tin};
@@ -317,15 +563,16 @@
 .add_library {clear_def} {guild} {clear contingencies and turn off defenses} {'clear_def'} {common/guilds/mage/aliases.tin};
 .add_library {activate_sconfig} {guild} {activate summon config} {'activate_sconfig'} {common/guilds/mage/aliases.tin};
 .add_library {clear_sconfig} {guild} {clear summon config} {'clear_sconfig'} {common/guilds/mage/aliases.tin};
-.add_library {ms} {guild} {setup summon config} {ms <config> OR ms <#/golem/a/d> - Ex: 'ms 5a' or 'ms golema'} {common/guilds/mage/aliases.tin};
+.add_library {ms} {guild} {setup summon config} {ms <config> OR ms <#/golem/a/d> - Ex: 'ms 5a' or 'ms golema' - see 'ms-help'} {common/guilds/mage/aliases.tin};
+.add_library {ms-help} {guild} {help for ms: shortcuts, building your own summon config and related commands} {'ms-help'} {common/guilds/mage/aliases.tin};
 .add_library {castper} {guild} {setup perform with a single target damage spell} {'castper' alone will show options - castper <option>} {common/guilds/mage/aliases.tin};
 .add_library {msc} {guild} {quick-set summon config digits and golem lines} {msc two digit pairs then width tokens see mage summoning aliases} {common/guilds/mage/aliases.tin};
 .add_library {gc_ss} {guild} {setup stoneskin with greater contingency} {'gc_ss'} {common/guilds/mage/aliases.tin};
 .add_library {gc_mg} {guild} {setup major globe with greater contingency} {'gc_mg'} {common/guilds/mage/aliases.tin};
 .add_library {gc_shield} {guild} {setup shield with greater contingency} {'gc_shield'} {common/guilds/mage/aliases.tin};
 .add_library {gc_armor} {guild} {setup armor with greater contingency} {'gc_armor'} {common/guilds/mage/aliases.tin};
-.add_library {gc_pfg} {guild} {setup protection from good with greater contingency} {'gc_pfg'} {common/guilds/mage/aliases.tin};
-.add_library {gc_pfe} {guild} {setup protection from evil with greater contingency} {'gc_pfe'} {common/guilds/mage/aliases.tin};
+.add_library {gc_pfg} {guild} {swap to protection from good, kept up by greater contingency (removes evil first)} {'gc_pfg'} {common/guilds/mage/aliases.tin};
+.add_library {gc_pfe} {guild} {swap to protection from evil, kept up by greater contingency (removes good first)} {'gc_pfe'} {common/guilds/mage/aliases.tin};
 .add_library {gc_mantle} {guild} {setup mantle with greater contingency} {'gc_mantle'} {common/guilds/mage/aliases.tin};
 .add_library {gc_ps} {guild} {setup prismatic sphere with greater contingency} {'gc_ps'} {common/guilds/mage/aliases.tin};
 .add_library {c_rs} {guild} {setup rhino skin with contingency} {'c_rs'} {common/guilds/mage/aliases.tin};
@@ -333,13 +580,15 @@
 .add_library {c_shield} {guild} {setup shield with contingency} {'c_shield'} {common/guilds/mage/aliases.tin};
 .add_library {c_mshield} {guild} {setup magnificent shield with contingency} {'c_mshield'} {common/guilds/mage/aliases.tin};
 .add_library {c_armor} {guild} {setup armor with contingency} {'c_armor'} {common/guilds/mage/aliases.tin};
-.add_library {c_pfg} {guild} {setup protection from good with contingency} {'c_pfg'} {common/guilds/mage/aliases.tin};
-.add_library {c_pfe} {guild} {setup protection from evil with contingency} {'c_pfe'} {common/guilds/mage/aliases.tin};
+.add_library {c_pfg} {guild} {swap to protection from good, kept up by contingency (removes evil first)} {'c_pfg'} {common/guilds/mage/aliases.tin};
+.add_library {c_pfe} {guild} {swap to protection from evil, kept up by contingency (removes good first)} {'c_pfe'} {common/guilds/mage/aliases.tin};
 .add_library {c_blur} {guild} {setup blur with contingency} {'c_blur'} {common/guilds/mage/aliases.tin};
 .add_library {c_blink} {guild} {setup blink with contingency} {'c_blink'} {common/guilds/mage/aliases.tin};
 .add_library {c_invis} {guild} {setup invisibility with contingency} {'c_invis'} {common/guilds/mage/aliases.tin};
 .add_library {clear_align} {guild} {clear prot-good and prot-evil flags in defs before recasting} {'clear_align'} {common/guilds/mage/aliases.tin};
 .add_library {clear_prots} {guild} {remove entire defs table used by mage defense tracking} {'clear_prots'} {common/guilds/mage/aliases.tin};
+.add_library {maint} {guild} {keep picked defenses up via the heartbeat, maint setup also sets their contingencies} {maint setup, maint, maint <spell>, maint default/off/all/clear/list} {common/guilds/mage/maintenance.tin};
+.add_library {maint-help} {guild} {help for maint: commands, spell names and how it works} {'maint-help'} {common/guilds/mage/maintenance.tin};
 .add_library {summon_types} {guild} {print summon roster by slot with scroll panels} {'summon_types'} {common/guilds/mage/summoner.tin};
 .add_library {summon_select} {guild} {pick summon for strategy list menu off clear or monster key} {summon_select key or off or clear or empty for menu} {common/guilds/mage/summoner.tin};
 .add_library {summon_str} {guild} {giant strength on each summon stack self and golem} {'summon_str'} {common/guilds/mage/summoner.tin};
@@ -361,23 +610,26 @@
 .add_library {qtNPf} {guild} {qatrance freezer deslab then preserve absorb} {qtNPf with no args uses defaults or give corpse count} {common/guilds/necromancer/aliases.tin};
 .add_library {qtNPcl} {guild} {qatrance cooler uncooler then preserve absorb} {qtNPcl with no args uses defaults or give corpse count} {common/guilds/necromancer/aliases.tin};
 .add_library {check_chest} {guild} {necromancer chest check helper} {'check_chest'} {common/guilds/necromancer/aliases.tin};
-.add_library {nukeUndeadAbs} {guild} {nuke undead} {'nukeUndeadAbs'} {common/guilds/necromancer/aliases.tin};
-.add_library {nukeUndead_noUG_Abs} {guild} {conjure nuke absolute without unholy grasp} {'nukeUndead_noUG_Abs'} {common/guilds/necromancer/aliases.tin};
-.add_library {nukeUndeadPres} {guild} {conjure nuke preserved remains path} {'nukeUndeadPres'} {common/guilds/necromancer/aliases.tin};
-.add_library {nukeUndead_noUG_Pres} {guild} {conjure nuke preserved without unholy grasp} {'nukeUndead_noUG_Pres'} {common/guilds/necromancer/aliases.tin};
 .add_library {power} {guild} {send mud power and parse levels into client tables} {'power'} {common/guilds/necromancer/aliases.tin};
 .add_library {powers} {guild} {send mud powers and parse levels into client tables} {'powers'} {common/guilds/necromancer/aliases.tin};
-.add_library {dsave_report} {guild} {necromancer dsave mob report} {'dsave_report'} {common/guilds/necromancer/3kdb.tin};
+.add_library {dsave_report} {guild} {death save report: kills that needed one vs not, NP and saves per mob. Saves on a mob that hasn't died (you died or left) show as not killed and never go to another mob} {'dsave_report'} {common/guilds/necromancer/3kdb.tin};
+.add_library {iprime_tracker} {guild} {invoke prime success/fail counts} {iprime_tracker or iprime_tracker reset} {common/guilds/necromancer/iprime_tracker.tin};
+.add_library {circle_tracker} {guild} {next circle % per round by attack, up to circle 59. Turn on with toggle circle_tracker. It turns itself off at tier I and up} {circle_tracker or circle_tracker reset} {common/guilds/necromancer/circle_tracker.tin};
+.add_library {recover} {misc} {recover, then a hidden score updates your saved score info and logs it if toggle rounds is on. Necros: also resets circle_tracker if on and sends parser off if toggle recover_parser_off is on} {recover} {common/aliases.tin};
 .add_library {comt} {guild} {switch invoke damage types with comtrance} {comt <damage type>} {common/guilds/necromancer/aliases.tin};
+.add_library {iprime} {guild} {invoke prime: takes a corpse (coffin, freezer, cooler, inventory) and guesses the word} {iprime, iprime <type>, iprime default <type>} {common/guilds/necromancer/iprime.tin};
+.add_library {iprime-help} {guild} {help for iprime: commands and damage types} {'iprime-help'} {common/guilds/necromancer/iprime.tin};
 };
 
 #NOP -------------------------- Bard Guild Aliases ----------------------------------;
 #if {"$guild" == "bard"} {
 .add_library {fillwater} {guild} {go to angel fountain in wayhaven and fill pitcher and glass with water} {'fillwater'} {common/guilds/bard/aliases.tin};
 .add_library {clear_prots} {guild} {turn off all defenses} {'clear_prots'} {common/guilds/bard/aliases.tin};
+.add_library {maint} {guild} {keep picked defenses and songs up via the heartbeat, picks save with ld} {maint, maint <spell>, maint off/all/clear/list} {common/guilds/bard/aliases.tin};
+.add_library {maint-help} {guild} {help for maint: commands, spell names and how it works} {'maint-help'} {common/guilds/bard/aliases.tin};
 .add_library {vamp} {guild} {perform vampire - damage dealt to mob is returned as healing} {'vamp'} {common/guilds/bard/aliases.tin};
 .add_library {black} {guild} {perform black - causes mob to flee} {black <target>} {common/guilds/bard/aliases.tin};
-.add_library {it} {guild} {perform invigorating tune - short term benefit which will differ for each person} {it <player>} {common/guilds/bard/aliases.tin};
+.add_library {.itune} {guild} {perform invigorating tune - short term benefit which will differ for each person} {'.itune <player>'} {common/guilds/bard/aliases.tin};
 .add_library {pd} {guild} {perform dirge - heal karma with a corpse} {'pd'} {common/guilds/bard/aliases.tin};
 .add_library {ag} {guild} {perform amazing grace - reduce physical harm done to you} {'ag'} {common/guilds/bard/aliases.tin};
 .add_library {om} {guild} {perform o muse - aura of protection} {'om'} {common/guilds/bard/aliases.tin};
@@ -405,11 +657,12 @@
 .add_library {critic} {guild} {perform caustic critic} {'critic'} {common/guilds/bard/aliases.tin};
 .add_library {ebolt} {guild} {perform energy bolt} {'ebolt'} {common/guilds/bard/aliases.tin};
 .add_library {es} {guild} {empowered strikes - weapon strikes do more damage} {'es'} {common/guilds/bard/aliases.tin};
-.add_library {reflex_clear} {guild} {clear reflex perform state} {'reflex_clear'} {common/guilds/bard/aliases.tin};
-.add_library {reflex_critic} {guild} {reflex cast caustic critic when spell points above threshold} {reflex critic then threshold spell points number} {common/guilds/bard/aliases.tin};
-.add_library {reflex_ow} {guild} {reflex dirge corpse when karma below threshold} {reflex ow then threshold karma number} {common/guilds/bard/aliases.tin};
-.add_library {reflex_ma} {guild} {reflex martial assault when guild points above threshold} {reflex ma then threshold karma number} {common/guilds/bard/aliases.tin};
-.add_library {reflex_soothe} {guild} {reflex soothe when spell points below threshold} {reflex soothe then threshold spell points number} {common/guilds/bard/aliases.tin};
+.add_library {reflex_clear} {guild} {remove every reflex you have set} {'reflex_clear'} {common/guilds/bard/aliases.tin};
+.add_library {reflex_critic} {guild} {auto cast caustic critic whenever your SP is above <sp> - e.g. reflex_critic 800 fires at 801+ SP} {reflex_critic <sp>} {common/guilds/bard/aliases.tin};
+.add_library {reflex_ow} {guild} {auto dirge a corpse (ow) whenever your karma drops below <karma> - e.g. reflex_ow 300 fires at 299 or less} {reflex_ow <karma>} {common/guilds/bard/aliases.tin};
+.add_library {reflex_ma} {guild} {auto martial assault whenever your karma is above <karma> - e.g. reflex_ma 600 fires at 601+ karma} {reflex_ma <karma>} {common/guilds/bard/aliases.tin};
+.add_library {reflex_soothe} {guild} {auto soothe whenever your SP drops below <sp> - e.g. reflex_soothe 300 fires at 299 or less} {reflex_soothe <sp>} {common/guilds/bard/aliases.tin};
+.add_library {.skills} {guild} {show the bard skill tracker, .skills reset clears it} {.skills or .skills reset} {common/guilds/bard/skilltracker.tin};
 };
 
 #NOP -------------------------- Angel Guild Aliases ----------------------------------;
@@ -446,6 +699,7 @@
 #if {"$guild" == "fremen"} {
 .add_library {donate_water} {guild} {fill & donate litterjons at shimoom} {'donate_water'} {common/guilds/fremen/aliases.tin};
 .add_library {donate_water1} {guild} {run to shimoom & donate water - drops all corpses from coffin/freezer/cooler and dupes them with mask} {'donate_water1'} {common/guilds/fremen/aliases.tin};
+.add_library {fai_water} {guild} {pauses bot and drops all corpses - waits for mask split and then fai's everything} {'fai_water'} {common/guilds/fremen/aliases.tin};
 .add_library {fskills} {guild} {see additional information on fremen skills} {'fskills'} {common/guilds/fremen/aliases.tin};
 .add_library {fremCorpse} {guild} {fremen corpse handling preset one} {'fremCorpse'} {common/guilds/fremen/aliases.tin};
 .add_library {fremCorpse2} {guild} {fremen corpse handling preset two} {'fremCorpse2'} {common/guilds/fremen/aliases.tin};
@@ -472,6 +726,13 @@
 };
 
 #NOP -------------------------- Knight Guild Aliases ----------------------------------;
+#if {"$guild" == "knight"}
+{
+.add_library {battlecry} {guild} {use a random battlecry from your list, or the guild default if it's empty} {'battlecry'} {common/guilds/knight/aliases.tin};
+.add_library {battlecry+} {guild} {add a battlecry to your list} {battlecry+ <text>} {common/guilds/knight/aliases.tin};
+.add_library {battlecry-} {guild} {remove a battlecry by its number} {battlecry- <number>} {common/guilds/knight/aliases.tin};
+.add_library {battlecry-list} {guild} {show your battlecry list} {'battlecry-list'} {common/guilds/knight/aliases.tin};
+};
 
 
 #NOP -------------------------- Monk Guild Aliases ----------------------------------;
@@ -484,15 +745,16 @@
 .add_library {gxp_reset} {guild} {reset priest gxp and round tracking counters} {'gxp_reset'} {common/guilds/priest/aliases.tin};
 .add_library {hp_monitor} {guild} {set party heal threshold as fraction of max hit points} {hp_monitor whole number meaning percent of max} {common/guilds/priest/actions.tin};
 .add_library {sp_monitor} {guild} {set party radiance threshold as fraction of max spell points} {sp_monitor whole number meaning percent of max} {common/guilds/priest/actions.tin};
+.add_library {buff} {guild} {cast bless and beneficence on a player} {buff <player>} {common/guilds/priest/aliases.tin};
+.add_library {buff_party} {guild} {cast bless and beneficence on each party member} {'buff_party'} {common/guilds/priest/aliases.tin};
 };
 
 #NOP -------------------------- Psicorps Guild Aliases ----------------------------------;
 #if {"$guild" == "psicorps"} {
-.add_library {addp} {guild} {add power to tracker list} {'addp'} {common/guilds/psicorps/aliases.tin};
-.add_library {remp} {guild} {remove power from tracker list} {'remp'} {common/guilds/psicorps/aliases.tin};
 .add_library {usep} {guild} {use selected psicorps power} {'usep'} {common/guilds/psicorps/aliases.tin};
-.add_library {showp} {guild} {show power details} {'showp'} {common/guilds/psicorps/aliases.tin};
 .add_library {psi_donate} {guild} {donate psi resource run} {'psi_donate'} {common/guilds/psicorps/aliases.tin};
+.add_library {maint} {guild} {keep picked psicorps powers up via the heartbeat} {maint, maint <power>, maint off/all/clear/list} {common/guilds/psicorps/maintenance.tin};
+.add_library {maint-help} {guild} {help for maint: commands, power names and how it works} {'maint-help'} {common/guilds/psicorps/maintenance.tin};
 .add_library {refill_apump} {guild} {refill astral pump flow} {'refill_apump'} {common/guilds/psicorps/aliases.tin};
 .add_library {track_regen} {guild} {track psi regen stats} {'track_regen'} {common/guilds/psicorps/aliases.tin};
 .add_library {track_regen_reset} {guild} {reset psi regen tracker} {'track_regen_reset'} {common/guilds/psicorps/aliases.tin};
@@ -512,27 +774,45 @@
 #NOP -------------------------- Misc Aliases ----------------------------------;
 
 .add_library {setup_3kdb} {misc} {Recommended mud prefs and first-run 3kdb client setup} {'setup_3kdb'} {common/config.tin};
+.add_library {dblog} {misc} {recent 3kdb changes from GitHub, 10 at a time. dblog more, dblog all, dblog <words>, file, by, since, show <hash>, new. dblog help explains} {dblog [more|all|<count>|<words>|file <part>|by <name>|since <when>|show <hash>|new|help]} {common/dblog.tin};
 .add_library {dung_reset} {misc} {announce dungeon resets} {dung_reset <mj/sz/aegis/dungeonname>} {common/guilds/eternal/eternal.tin};
-.add_library {speedruns} {misc} {displays all available speedruns} {'speedruns'} {common/map/speedruns.tin};
+.add_library {speedruns} {misc} {displays all available speedruns, filtered by type, realm or any word, a few letters are enough} {speedruns [shop|mob|area|eq|item|misc|clan|crafting] [chaos|fantasy|science|pinnacle|newbieland] [words]} {common/map/speedrun_logic.tin};
 .add_library {ld} {misc} {go linkdead saving certain variable values} {'ld'} {common/aliases.tin};
+.add_library {swt} {misc} {save variables and go linkdead on this character like ld, then log in to another one from the startup menu} {swt <character>} {common/aliases.tin};
 .add_library {th} {misc} {check tellhist} {'th'} {common/aliases.tin};
 .add_library {exa} {misc} {examine & search stuff} {exa <thing>} {common/aliases.tin};
 .add_library {cwho1} {misc} {list currently online clan members} {'cwho1'} {common/aliases.tin};
 .add_library {calc} {misc} {perform mathematical calculations} {calc <mathproblem> - Ex: calc 100/5*25} {common/aliases.tin};
 .add_library {dwitch} {misc} {duplicate witch then dove them & attack first witch} {'dwitch'} {common/aliases.tin};
-.add_library {sra} {misc} {examine & search room nouns using MIP} {'sra'} {modules/mip/room.tin};
+.add_library {sra} {misc} {search the room for hidden things: examines and searches every room item and description word, follows what they turn up, then reports the hits and leads} {sra, sra <words>, sra items, sra last, sra stop, sra wait <secs>} {common/search.tin};
+.add_library {roomnouns} {misc} {strip filler words from the room description and list the nouns left} {'roomnouns' or roomnouns <text>} {common/search.tin};
 .add_library {gags} {misc} {setup gags for a variety of things around the mud} {'gags'} {common/gags/gags.tin};
 .add_library {gag+} {misc} {turn on one gag group by list name} {gag-plus then group name from gags output} {common/gags/gags.tin};
 .add_library {gag-} {misc} {turn off one gag group by list name} {gag-minus then group name from gags output} {common/gags/gags.tin};
 .add_library {gag-all} {misc} {enable every gag group in the list} {'gag-all'} {common/gags/gags.tin};
 .add_library {gag-clear} {misc} {disable every gag group in the list} {'gag-clear'} {common/gags/gags.tin};
-.add_library {.gswap} {misc} {kill current guild and load new one - requires gswap vaf perk} {.gswap <guild>} {common/aliases.tin};
+.add_library {.gswap} {misc} {reload 3kdb's scripts for another guild without swapping in the game, and switch to that guild's saved strategies, mob kill actions and corpse actions. gswap runs it for you after a swap} {.gswap <guild>} {common/aliases.tin};
+.add_library {gswap} {misc} {swap guild in game (needs the gswap perk), then load its scripts once the game confirms and save it for next login. Strategies, mob kill actions and corpse actions are kept per guild. Reflexes, ktrig, panic and repeat are saved for the old guild before the swap and the new guild's set is sent after it} {gswap <guild>} {startmenu.tin};
 .add_library {prys_exit} {misc} {exit prysmyia room} {'prys_exit'} {common/areas/misc_common.tin};
-.add_library {dcup} {misc} {attacks mike/duplicates creature/touchs dove rune/attacks first mike} {'dcup'} {common/areas/hockey.tin};
+.add_library {dcup} {misc} {Hockey Hall of Fame: duplicate Mike Bolt, kill the copy and keep the cup, the original lives} {'dcup'} {common/areas/hockey.tin};
 .add_library {beepon} {misc} {turn on terminal beep on events (toggle beep)} {'beepon'} {common/aliases.tin};
 .add_library {beepoff} {misc} {turn off terminal beep on events (toggle beep)} {'beepoff'} {common/aliases.tin};
 .add_library {qq} {misc} {toggle mouse capture for clickable UI (toggle mouseActive)} {'qq'} {common/events.tin};
 .add_library {toggle-list} {misc} {3kdb current toggles list} {'toggle-list'} {common/toggles.tin};
+.add_library {toggle} {misc} {turn a toggle on or off, see toggle-list} {toggle <name>} {common/toggles.tin};
+.add_library {toggle-reset} {misc} {set every toggle back to its default, asks first} {toggle-reset then toggle-reset confirm} {common/toggles.tin};
+.add_library {themes} {misc} {list color themes or preview one} {themes or themes <name>} {common/themes.tin};
+.add_library {theme} {misc} {switch to a color theme} {theme <name>} {common/themes.tin};
+.add_library {colors} {misc} {show the available colors} {'colors'} {modules/colors/colors.tin};
+.add_library {.reload} {misc} {reload your character files and guild scripts after editing them} {'.reload'} {common/aliases.tin};
+.add_library {caption_view} {misc} {switch the side panel tab} {caption_view <general/bot/map>} {common/draw.tin};
+.add_library {whitelist} {bot} {show your VIP list, players the bot's playercheck ignores} {'whitelist'} {common/whitelist.tin};
+.add_library {whitelist+} {bot} {add a player to your VIP list} {whitelist+ <name>} {common/whitelist.tin};
+.add_library {whitelist-} {bot} {remove a player from your VIP list} {whitelist- <name>} {common/whitelist.tin};
+.add_library {whitelist-clear} {bot} {clear your VIP list} {'whitelist-clear'} {common/whitelist.tin};
+.add_library {whitelist-party} {bot} {add your party to your VIP list} {'whitelist-party'} {common/whitelist.tin};
+.add_library {whitelist-room} {bot} {add the players in this room to your VIP list} {'whitelist-room'} {common/whitelist.tin};
+.add_library {sessionlog} {misc} {log the whole game session to logs/<user>/sessions/<char>_<date>.log, old days zstd compressed - toggle sessionlog keeps it on for this character} {sessionlog on|off} {modules/sessionlog/sessionlog.tin};
 .add_library {grep} {misc} {search session scrollback buffer} {grep <pattern>} {common/aliases.tin};
 .add_library {do_action} {misc} {run all queued actionStack entries then clear stack} {'do_action'} {common/aliases.tin};
 .add_library {add_action} {misc} {queue one action table row on actionStack if name not already queued} {add_action braced table row same shape as actionStack items} {common/aliases.tin};
@@ -549,17 +829,45 @@
 .add_library {setsplit} {misc} {reapply split layout after resize} {'setsplit'} {common/draw.tin};
 .add_library {init_screen} {misc} {full screen redraw and layout} {'init_screen'} {common/draw.tin};
 .add_library {draw_all} {misc} {redraw hpbar chat caption and room strips that are toggled on} {'draw_all'} {common/draw.tin};
+.add_library {hidecaption} {misc} {hide the caption panel, the map grows into its space, with hidemap chat gets the full width} {'hidecaption'} {common/draw.tin};
+.add_library {showcaption} {misc} {show the caption panel again} {'showcaption'} {common/draw.tin};
+.add_library {hidechat} {misc} {hide the chat window for more game text room, chat is still logged and the TELLS/PARTY header row stays, saved per character} {'hidechat'} {common/draw.tin};
+.add_library {showchat} {misc} {show the chat window again after hidechat} {'showchat'} {common/draw.tin};
+.add_library {hideticker} {misc} {hide the Idle/Deadman/round box for more game text room, deadman and the timers still run, saved per character} {'hideticker'} {common/draw.tin};
+.add_library {showticker} {misc} {show the Idle/Deadman box again after hideticker} {'showticker'} {common/draw.tin};
 .add_library {caption-help} {misc} {caption panel commands help} {'caption-help'} {common/draw.tin};
 .add_library {caption} {misc} {show data caption panel} {'caption'} {common/draw.tin};
-.add_library {caption+} {misc} {caption panel next tab} {'caption+'} {common/draw.tin};
-.add_library {caption-} {misc} {caption panel previous tab} {'caption-'} {common/draw.tin};
-.add_library {deadman} {misc} {idle deadman arm disarm and timers} {deadman help for syntax} {modules/deadman/deadman.tin};
+.add_library {caption+} {misc} {add an item to the General tab of the caption panel, saved per character} {caption+ <item>} {common/draw.tin};
+.add_library {caption-} {misc} {take an item off the General tab of the caption panel, saved per character} {caption- <item>} {common/draw.tin};
+.add_library {caption-layout} {misc} {load a whole caption panel layout - joao has no skull line, labeled Bot Status, Playercheck and Loop lines and HA, IMMORTALITY and EMBIGGEN epowers} {caption-layout <joao/default>} {common/draw.tin};
+.add_library {caption-style} {misc} {Bot tab icons - labeled shows RUNNING, PAUSED and a warning sign for playercheck off} {caption-style <labeled/default>} {common/draw.tin};
+.add_library {deadman} {misc} {set the idle deadman timer, or turn it off or on} {deadman <minutes>|off|on} {modules/deadman/deadman.tin};
 .add_library {deadman-help} {misc} {show deadman client help} {'deadman-help'} {modules/deadman/deadman.tin};
 .add_library {deadman-list} {misc} {list deadman presets} {'deadman-list'} {modules/deadman/deadman.tin};
 .add_library {deadman+} {misc} {add deadman named preset} {deadman+ <n>} {modules/deadman/deadman.tin};
 .add_library {deadman-} {misc} {remove deadman preset} {deadman- <n>} {modules/deadman/deadman.tin};
 .add_library {deadman-clear} {misc} {clear all deadman presets} {'deadman-clear'} {modules/deadman/deadman.tin};
 .add_library {quest_newbie} {misc} {newbie quest helper} {'quest_newbie'} {common/quests/aliases.tin};
+.add_library {3kdb_quest_data} {misc} {how to solve each quest in questlist, step by step, plus every known marble and scavenger hunt item, with searches. Type questlist in game and qdata todo lists the quests you still need, type marbles and qdata marbles todo lists the marbles} {3kdb_quest_data <number|name|list|todo [realm]|done [realm]|unknown|realm|level|newbie|marbles|hunt|find|help>, nothing for the area you are in} {common/quests/quest_data.tin};
+.add_library {qdata} {misc} {short form of 3kdb_quest_data} {qdata help} {common/quests/quest_data.tin};
+.add_library {curenow} {misc} {walks to the Disease Control Center doctor above the Pinnacle Hospital, pays to cure any disease he finds (like rabies), then walks back} {curenow} {common/cure.tin};
+.add_library {getmarble} {misc} {walks to a marble from anywhere and sends the commands to get it, and says what to do first when a key or a kill is needed. getmarble alone lists the marbles it knows} {getmarble <name>} {common/quests/marbles.tin};
+.add_library {3kdb_area_data} {misc} {area info for every realm: class range, alignment, directions, bot mobs and notes, with filters you can mix} {3kdb_area_data <name|size|class|realm|align|creator|mob|mob good, evil or neutral|reward|find|coins|items|mob coins|kills|bonus|bags|dungeons|bots|nobot|roaming [realm]|rides [words]|thief|unknown [class, directions, align, creator, mobs or parts]|realms|help>, nothing for the area you are in} {common/areas/area_data.tin};
+.add_library {adata} {misc} {short form of 3kdb_area_data} {adata help} {common/areas/area_data.tin};
+.add_library {arealist} {misc} {the game's area list in columns: area, realm, its go speedrun, whether a bot runs there (yes or no, botlist names them) whether adata has it (yes, or no dirs when it has no walk there), and whether qdata has a quest there and ddata has it as a dungeon (yes or no), with a key, totals and the filters at the bottom. Filters by realm (chaos, fantasy, science, pinnacle, newbieland) or column (go, bot, adata, dirs, qdata, ddata, or nobot and the like, roaming for a way in that moves around, thief for a mob that steals) mix with words, a few letters are enough. arealist <word> shows one area with its rooms on the map. The game's own options (of:, by:, -fixed) go to the game untouched. toggle arealist turns it off} {arealist [filters] [words]} {common/areas/arealist.tin};
+.add_library {3kdb_dungeon_data} {misc} {dungeon mob class sizes by scaler with filters} {3kdb_dungeon_data <dungeon|scaler n|class size|town name|realm name|unknown|jumps|fixed|bonus|help>} {common/areas/dungeon_data.tin};
+.add_library {megapanel} {misc} {D.C. Megatech 1.0 and 2.0, floors 300 to 450: walks every room of the floor you are on and looks for the wall panel that takes your passkey, since it is in a different room for each player} {megapanel or megapanel stop} {common/areas/megatech.tin};
+.add_library {ddata} {misc} {short form of 3kdb_dungeon_data} {ddata help} {common/areas/dungeon_data.tin};
+.add_library {.scalers} {misc} {table of your preferred scaler for every scaling dungeon} {.scalers} {common/areas/dungeons.tin};
+.add_library {.set_scaler} {misc} {set your preferred scaler for one dungeon or all of them, 0 clears it} {.set_scaler <key|all> <scaler>} {common/areas/dungeons.tin};
+.add_library {.clear_scalers} {misc} {clear every dungeon scaler preference back to 0} {.clear_scalers} {common/areas/dungeons.tin};
+.add_library {.reset_scalers} {misc} {rebuild the dungeon scaler list from scratch, clears all preferences} {.reset_scalers} {common/areas/dungeons.tin};
+.add_library {skillscan} {misc} {lists the mudwide skills (mskills) you have points in, with how far each can go} {skillscan [all|<word>|help]} {common/eq/skillscan.tin};
+.add_library {rohscan} {misc} {what each Ring of Hearts you carry gives your mudwide skills, with the +1 or +2, and which is the best for you. box also scans the ones in the box in the room and puts them back} {rohscan [box|look|look box|last|skills|stop|help]} {common/eq/rohscan.tin};
+.add_library {rohwant} {misc} {the mudwide skills you want on a Ring of Hearts, the most wanted first, saved per character} {rohwant [add|remove] <skill, skill> or rohwant clear} {common/eq/rohscan.tin};
+.add_library {rohavoid} {misc} {the mudwide skills you never want on a Ring of Hearts, saved per character} {rohavoid [add|remove] <skill, skill> or rohavoid clear} {common/eq/rohscan.tin};
+.add_library {rohwear} {misc} {wears a Ring of Hearts by its number in rohscan, or the best one, also out of the box} {rohwear <number>|box <number>|best} {common/eq/rohscan.tin};
+.add_library {rohget} {misc} {takes a Ring of Hearts out of the box in the room by its number in rohscan box} {rohget <number>|best} {common/eq/rohscan.tin};
 .add_library {cove_gems} {misc} {cove gems pickup run} {'cove_gems'} {common/areas/misc_common.tin};
 .add_library {aoeon} {misc} {armour of elements on} {'aoeon'} {common/eq/armour_of_elements.tin};
 .add_library {aoeoff} {misc} {armour of elements off} {'aoeoff'} {common/eq/armour_of_elements.tin};
@@ -572,6 +880,14 @@
 .add_library {dsolve} {misc} {fallout shelter door solver start with door room number} {dsolve <door number>} {common/areas/falloutshelter.tin};
 .add_library {stopdsolve} {misc} {stop fallout shelter door solver} {'stopdsolve'} {common/areas/falloutshelter.tin};
 .add_library {fdkey} {misc} {send saved door combo after dsolve same door number} {fdkey <door number>} {common/areas/falloutshelter.tin};
+.add_library {.fly} {misc} {Guild fly powers} {'.fly'} {common/aliases.tin};
+.add_library {.land} {misc} {Land from guild fly powers} {'.land'} {common/aliases.tin};
+.add_library {.fly_amulet_on} {misc} {takes off your neck item and wears the Amulet of Flying (go flyamulet), or uses .fly without one} {'.fly_amulet_on'} {common/aliases.tin};
+.add_library {.fly_amulet_off} {misc} {takes off the Amulet of Flying and puts your neck item back on, or .land if .fly was used} {'.fly_amulet_off'} {common/aliases.tin};
+.add_library {zodiac_stones} {misc} {Celestial Zodiac Stone Reference} {'zodiac_stones'} {common/areas/celestial_zodiacs.tin};
+.add_library {zodiac_times} {misc} {Celestial Zodiac Spawn Times} {'zodiac_times'} {common/areas/celestial_zodiacs.tin};
+.add_library {sally_warn} {misc} {how long before Sally's missions in Erah reset (midnight US Eastern) the warning NOTE comes, 60 minutes by default} {sally_warn [minutes]} {common/event_notes.tin};
+.add_library {zodiac_balance} {misc} {sell zodiac souls and orbs split between the shrines to even out Aeonos and Zephyrak rep} {zodiac_balance [plan]} {common/areas/celestial_zodiacs.tin};
 
 #NOP -------------------------- Debug Aliases ----------------------------------;
 
@@ -580,10 +896,15 @@
 .add_library {echo_on} {debug} {echo outbound sends without full debug} {'echo_on'} {common/aliases.tin};
 .add_library {mipdebug} {debug} {turn on MIP debug output (toggle mipdebug)} {'mipdebug'} {modules/mip/mip.tin};
 .add_library {mipdebugoff} {debug} {turn off MIP debug output (toggle mipdebug)} {'mipdebugoff'} {modules/mip/mip.tin};
+.add_library {.tickers} {debug} {list running tickers and the time left on each} {'.tickers'} {modules/helpers/functions.tin};
 
 #NOP -------------------------- MIP Aliases ----------------------------------;
 
 .add_library {blacklist} {mip} {block names from MIP chat window (still logged and Discord)} {blacklist / blacklist+ name / blacklist- name / blacklist-clear} {modules/mip/blacklist.tin};
+
+.add_library {sayhist} {mip} {check your say history} {'sayhist'} {modules/mip/chatlog.tin};
+
+.add_library {chatlog emotes} {mip} {turn logging emotes to the chat log on or off} {'chatlog emotes'} {modules/mip/chatlog.tin};
 .add_library {mipon} {mip} {enable MIP capture class} {'mipon'} {modules/mip/mip.tin};
 .add_library {mipoff} {mip} {disable MIP capture class} {'mipoff'} {modules/mip/mip.tin};
 
@@ -632,15 +953,18 @@
 
 .add_library {bot_report} {bot} {displays the progress and spoils of the current bot} {'bot_report'} {common/bot/generic.tin};
 .add_library {playercheck} {bot} {toggles the playercheck} {'playercheck'} {common/bot/generic.tin};
-.add_library {autocollect} {bot} {toggles picking up all items} {'autocollect'} {common/aliases.tin};
-.add_library {botlist} {bot} {displays all available bots to run} {'botlist'} {common/bot/bots.tin};
-.add_library {.stop} {bot} {stop and kill the bot} {'.stop'} {common/bot/generic.tin};
+.add_library {autocollect} {bot} {toggles picking up items on the grab list} {'autocollect'} {common/aliases.tin};
+.add_library {botlist} {bot} {displays all available bots to run, filtered like speedruns. Types: dungeon (start room in a dungeon), loop (starts over by itself), here (start room in your area), roaming (the way into its area moves around), thief (its area has a mob that steals), nothief. Realms: chaos, fantasy, science, pinnacle, newbieland. A few letters are enough, mix them with words from a bot's name or description, like botlist fan dun or botlist ch tree} {botlist [filters] [words]} {common/bot/bot_logic.tin};
+.add_library {chaosfind} {bot} {walks Chaos until you stand next to the roaming thing that leads to an area, like the TV, the fairy or the bingo ball, without going in. The name is the go name or the start of the area name, chaosfind alone lists them with numbers to pick from. go <name> goes in too, and tvsearch stops a search} {chaosfind [number or name]} {common/areas/chaos_tv.tin};
+.add_library {roamstop} {bot} {stops the search for a roaming way in outside Chaos, like the cottage on stilts go geloescottage looks for. In Chaos it is tvsearch} {roamstop} {common/areas/roam_find.tin};
+.add_library {.stop} {bot} {stop and kill the bot, and the walk into the Chaos Sewers} {'.stop'} {common/bot/generic.tin};
 .add_library {.pause} {bot} {pauses the bot} {'.pause'} {common/bot/generic.tin};
 .add_library {.unpause} {bot} {unpauses the bot} {'.unpause'} {common/bot/generic.tin};
-.add_library {.resume} {bot} {returns to the room that was paused and resumes the bot} {'.resume'} {common/bot/bots.tin};
+.add_library {.resume} {bot} {returns to the room that was paused and resumes the bot} {'.resume'} {common/bot/bot_logic.tin};
 .add_library {..} {bot} {tells the bot to walk if it stopped and you don't know why} {'..'} {common/bot/generic.tin};
+.add_library {.skip} {bot} {leave the mob in this room alone and walk on, the bot fights the next mob it finds} {'.skip'} {common/bot/generic.tin};
 .add_library {3kdb} {bot} {share current bot status on party line} {'3kdb'} {common/party.tin};
-.add_library {bcy} {bot} {current bot area cycler list} {'bcy'} {common/bot/bot_cycle.tin};
+.add_library {bcy} {bot} {the next 30 bots in the cycler, how many are left, and the wait before the next bot} {bcy, bcy all (every bot), bcy delay <seconds> (3 or more, default 8, saved)} {common/bot/bot_cycle.tin};
 .add_library {bcy+} {bot} {add bot to cycler list} {bcy+ <botalias> - Ex: bcy+ smurfs} {common/bot/bot_cycle.tin};
 .add_library {bcy-} {bot} {remove bot from cycler list} {bcy+ <botalias> - Ex: bcy- smurfs} {common/bot/bot_cycle.tin};
 .add_library {botclear} {bot} {clears bot cycler} {'botclear'} {common/bot/bot_cycle.tin};
@@ -655,24 +979,32 @@
 
 #NOP -------------------------- Trackers Aliases ----------------------------------;
 
-.add_library {3kReport} {trackers} {3kdb kill report - reports all kills - filter last # of kills or by mob name} {'3kReport' or 3kReport <#/mob>} {common/3kReport.tin};
-.add_library {3kReport-clear} {trackers} {3kdb kill Report - clear data} {'3kReport-clear'} {common/3kReport.tin};
+.add_library {3kreport} {trackers} {3kdb kill report - reports all kills - filter last # of kills or by mob name} {'3kreport' or 3kreport <#/mob>} {common/3kReport.tin};
+.add_library {3kreport-clear} {trackers} {3kdb kill Report - clear data} {'3kreport-clear'} {common/3kReport.tin};
 .add_library {summonDmg} {trackers} {mage summon damage report} {'summonDmg'} {modules/dmgtracker/dmgtracker_mage.tin};
 .add_library {summonDmg-clear} {trackers} {mage summon damage report - clear data} {'summonDmg-clear'} {modules/dmgtracker/dmgtracker_mage.tin};
 .add_library {summonDmgVaf} {trackers} {mage summon damage report - requires numbers vaf perk} {'summonDmgVaf'} {modules/dmgtracker/dmgtracker_mage.tin};
 .add_library {reset_gxp} {trackers} {general guild gxp tracking reset} {'reset_gxp'} {common/status.tin};
-.add_library {dstats} {trackers} {damage tracking report - requires numbers vaf perk} {'dstats'} {modules/dmgtracker/dmgtracker.tin};
+.add_library {reset_xp} {trackers} {xp tracker reset - kills and xp shown in the caption when no bot is running} {'reset_xp'} {modules/xptracker/xptracker.tin};
+.add_library {dstats} {trackers} {damage tracking report, dealt and taken - requires numbers vaf perk} {'dstats'} {modules/dmgtracker/dmgtracker.tin};
 .add_library {dreset} {trackers} {reset damage tracker} {'dreset'} {modules/dmgtracker/dmgtracker.tin};
+.add_library {numbers-info} {trackers} {shows toggle numbers, if 3kdb found the numbers vaf perk and if dstats is loaded} {'numbers-info'} {common/config.tin};
 .add_library {truckDmg-clear} {trackers} {reset truck damage tracking} {'truckDmg-clear'} {modules/dmgtracker/dmgtracker_jugger.tin};
 .add_library {mountDmg-clear} {trackers} {reset mount damage tracking} {'mountDmg-clear'} {modules/dmgtracker/dmgtracker_jugger.tin};
 .add_library {supportDmg-clear} {trackers} {reset support mech damage tracking} {'supportDmg-clear'} {modules/dmgtracker/dmgtracker_jugger.tin};
-.add_library {defStats} {trackers} {defense tracking report} {'defStats'} {modules/defense_tracker/defense_tracker.tin};
+.add_library {defstats} {trackers} {defense report - attacks on you, specials by damage type and what your defenses stopped, with the numbers perk also how hard they hit} {'defstats'} {modules/defense_tracker/defense_tracker.tin};
 .add_library {istats} {trackers} {item tracker extraordinaire} {'istats'} {common/eq/item_tracker.tin};
+.add_library {rounds} {trackers} {combat rounds all time, this session and per guild level, plus each necro tier message from read runes. Turn on with toggle rounds} {rounds, rounds note <text> or rounds check} {modules/roundlog/roundlog.tin};
+.add_library {rounds-help} {trackers} {what the round tracker does and its commands} {'rounds-help'} {modules/roundlog/roundlog.tin};
 .add_library {istats_reset} {trackers} {reset item tracker} {'istats_reset'} {common/eq/item_tracker.tin};
-.add_library {defStats_reset} {trackers} {reset defense stats tracker} {'defStats_reset'} {modules/defense_tracker/defense_tracker.tin};
+.add_library {defstats_reset} {trackers} {reset the defstats counts} {'defstats_reset'} {modules/defense_tracker/defense_tracker.tin};
 .add_library {spellDmg-clear} {trackers} {clear spell damage tracker} {'spellDmg-clear'} {modules/dmgtracker/dmgtracker_mage.tin};
-.add_library {3kReport-config} {trackers} {configure kill report options} {'3kReport-config'} {common/3kReport.tin};
-.add_library {3kReport+} {trackers} {add kill report filter} {'3kReport+'} {common/3kReport.tin};
-.add_library {3kReport-} {trackers} {remove kill report filter} {'3kReport-'} {common/3kReport.tin};
+.add_library {fdmgStats} {trackers} {fremen damage approximation report - no numbers perk needed} {'fdmgStats'} {modules/dmgtracker/dmgtracker_fremen.tin};
+.add_library {fdmgTable} {trackers} {fremen damage band breakdown - optional source arg} {'fdmgTable <source>'} {modules/dmgtracker/dmgtracker_fremen.tin};
+.add_library {fdmgReset} {trackers} {reset fremen damage approximator} {'fdmgReset'} {modules/dmgtracker/dmgtracker_fremen.tin};
+.add_library {3kreport-config} {trackers} {configure kill report options} {'3kreport-config'} {common/3kReport.tin};
+.add_library {3kreport+} {trackers} {add kill report filter} {'3kreport+'} {common/3kReport.tin};
+.add_library {3kreport-} {trackers} {remove kill report filter} {'3kreport-'} {common/3kReport.tin};
+.add_library {.reps} {trackers} {reputation tracking} {'.reps'} {common/reps.tin};
 
 #class {3kdb_library} {close};

@@ -58,18 +58,30 @@
 #alias gs_powers {
 	#var add_powers 1;
 	#unvar gs_powers;
-	#unvar my[implants];
 	#list gs_powers clear;
 	#var powers_added {Added the following powers: };
+	#NOP -- Collect every line gs prints (lowest priority, so other actions still get theirs);
+	#var gs_lines {};
+	#class {gs_read} {kill};
+	#class {gs_read} {open};
+	#action {^%*$} {#list gs_lines add {%%1}} {9};
+	#class {gs_read} {close};
 	#send gs;
 	#delay 3 {
+		#class {gs_read} {kill};
+		_gs_read_tiers;
+		_gs_add_powers {$gs_tiers};
+		#unvar my[implants];
+		#var vigor_power vigor;
 		#foreach $psi_powers[%*] psi_power {
 			#format power1 {%l} {$psi_power[power]};
 			#foreach $gs_powers power {
 				#format power2 {%l} {$power};
 				#if {"$power1" == "$power2"} {
 					#cat powers_added {$power2, };
-					addp $psi_power[key];
+					#if {"$psi_power[key]" != ""} {#var my[implants][$psi_power[key]][active] 1};
+					#NOP -- Improved vigor shares the Vg slot, so maintain it instead of vigor;
+					#if {"$power1" == "improved vigor"} {#var vigor_power {improved vigor}};
 				};
 			};	
 		};
@@ -78,14 +90,47 @@
 	};
 };
 
-#act {^- T%d: %* %s-$} {
-	#if $add_powers {
-		#var temp %2;
-		#replace temp {, } {;};
-		#list gs_powers add {$temp};
+#NOP -- gs wraps long tiers onto "-     ..." lines, sometimes mid-name (Lesser / Mindlink), so the tiers are;
+#NOP -- joined into gs_tiers (a comma between tiers) before splitting on commas. A row cut between packets;
+#NOP -- comes in as two lines (- T7 / : Astral Construct 6, ...), and every row of the list ends in -, so;
+#NOP -- lines are joined until one does. A two-line action used to miss the tier whenever that happened;
+#alias {_gs_read_tiers} {
+	#local {_in} {0};
+	#local {_l} {};
+	#local {_pend} {};
+	#var gs_tiers {};
+	#foreach {$gs_lines[%*]} {_l} {
+		#var _l {$_pend$_l};
+		#var _pend {};
+		#if {"$_l" == "--=%*"} {#var _in 0};
+		#if {$_in} {
+			#if {"$_l" != "%*-"} {#var _pend {$_l}} {
+				#if {"$_l" == "- T%d: %*"} {
+					#replace _l {^- T%d: } {};
+					#var gs_tiers {$gs_tiers, @cleanPowerString{$_l}};
+				} {
+					#if {"$_l" == "-     %*"} {#var gs_tiers {$gs_tiers @cleanPowerString{$_l}}};
+				};
+			};
+		};
+		#if {"$_l" == "- Power Modules Installed:%*"} {#var _in 1};
 	};
 };
 
+#function cleanPowerString {
+	#var tmpResult %0;
+	#replace tmpResult {-};
+	#format result {%p} {$tmpResult};
+};
+
+#alias {_gs_add_powers} {
+	#var temp {%1};
+	#replace temp {,} {;};
+	#foreach {$temp} gs_power {
+		#format gs_power {%p} {$gs_power};
+		#if {"$gs_power" != ""} {#list gs_powers add {$gs_power}};
+	};
+};
 
 #act {^GXP Awarded from %*: %d} {
 	#var gxp[last-fight-mob] %1;
@@ -163,6 +208,8 @@
 	checkStrategy {ragony} {#delay 11 {#var mob[recall_pain] 0}};
 	checkStrategy {rtorment} {#delay 11 {#var mob[recall_pain] 0}};
 } {2};
+
+#delay {psi_gs_powers} {gs_powers} {5};
 
 
 #class {guild_actions} {close}

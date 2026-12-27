@@ -3,11 +3,6 @@
 
 #SESSION {3k - $user} {3k.org} {3000};
 
-#config {packet patch} 1;
-#config {color} on;
-#config {repeat enter} on;
-#config connect_retry 60;
-
 #log {TIMESTAMP} {[%H:%M:%S] | };
 #log {remove} {/home/sonic306/3kai.log};
 #log {append} {/home/sonic306/3kai.log};
@@ -18,14 +13,27 @@
 #var cwd $info[SYSTEM][CWD];
 #format user_cap {%n} $user;
 
-#NOP -- Ticker to set incombat variable;
+#NOP -- Ticker to set incombat variable. A round number that changed since the last tick means a fight;
+#NOP -- No combat round from MIP yet (just logged in, no fight so far) means not in combat. The first round;
+#NOP -- seen after login only sets the start (defaults_on clears incombat_last_round), it isn't a new round;
 #ticker check_combat {
-    #if {$mip[round] == $incombat_last_round || $mip[round] == 0} {
-        #var incombat 0
-    } {
-        #var incombat 1;
+    #if {!&mip[round]} {
+        #var incombat 0;
+        #var bot[walk] 0;
     };
-    #var incombat_last_round $mip[round];
+    #elseif {!&{incombat_last_round}} {
+        #var incombat 0;
+    };
+    #elseif {$mip[round] == $incombat_last_round || $mip[round] == 0} {
+        #var incombat 0;
+    };
+    #else {
+        #var incombat 1;
+        #var bot[walk] 0;
+    };
+    #if {&mip[round]} {
+        #var incombat_last_round $mip[round];
+    };
 } {4};
 
 #NOP -- In general...if you're idle >4 minutes gxp cuts off;
@@ -35,14 +43,45 @@
 #NOP -- Load variables from last session and reset all the things;
 #alias {defaults_on} {
     #echo {<fff> CONNECTED TO 3KDB -- UPDATING SCREEN IN 3 seconds...};
+    #NOP -- After ld the client keeps the last fight's round, and the first round after login looked like a;
+    #NOP -- new one (in combat for a tick, so combat checks like illume fired). Start out of combat;
+    #var incombat 0;
+    #unvar incombat_last_round;
+    #unvar mip[round];
     _variable_import;
+    .sessionlog_login;
+    .roundlog_login;
     _init_deadman;
 	mipon;
     #read common/draw.tin;
     loadmap;
     postload;
-	i;
-    examine cooler;
+    #NOP -- toggle login_inventory: an i at login fills in the corpse, cooler and freezer counts, hidden with toggle;
+    #NOP -- hide_login_inventory. The i alias examines the cooler (hidden) once the listing is done. Off: no i, the;
+    #NOP -- cooler is still examined;
+    #if {"$toggles[login_inventory]" != "0"} {
+        #if {"$toggles[hide_login_inventory]" != "0"} {
+            .inv_quiet;
+        } {
+            .inv_quiet show;
+        };
+        i;
+    } {
+        .cooler_examine_quiet;
+    };
+    #NOP -- toggle login_score: a score fills my[score] (and the guild level for toggle rounds), modules/score,;
+    #NOP -- hidden with toggle hide_login_score. Off: no score, and coins and the necro Cr[] tier go back to what;
+    #NOP -- they show before score is read;
+    #var score_seen 0;
+    #if {"$toggles[login_score]" != "0"} {
+        #if {"$toggles[hide_login_score]" != "0"} {
+            #delay {score_login} {.score_quiet} {3};
+        } {
+            #delay {score_login} {score} {3};
+        };
+    } {
+        .score_login_off;
+    };
     touch diamond rune;
     #send {(powers};
     
@@ -67,20 +106,25 @@
     #line oneshot #gag {^There is no reason to 'summonDmg-clear' here.};
 		#delay {clear_gag_f860c1} {#ungag {^There is no reason to 'summonDmg-clear' here.}} {2};
 
-    #NOP -- Set reps starting values;
-    .check_reps start;
+    #NOP -- Set reps starting values, unless toggle reps is off;
+    #if {"$toggles[reps]" != "0"} {
+        .check_reps start;
+    };
 
 
     #NOP -- Some files don't seem to read in changes always, read these in again just because;
     #read common/themes.tin;
     #read common/3kReport.tin;
 
-    #NOP -- Bash runs in the background to fire off any scripts without hanging tintin;
+    #NOP -- Get boot number;
+    _get_boot;
 };
 
 #alias {reset_trackers} {
     istats_reset;
-    #if $vaf[numbers] {dreset};
+    reset_xp;
+    #NOP -- Only while the damage tracker is loaded (it sets dmgtracker in its class), or dreset goes to the game;
+    #if {&dmgtracker} {dreset};
     #if {"$guild" == "juggernaut"} {
         mountDmg-clear;
         truckDmg-clear;
@@ -99,9 +143,29 @@
      #map flag unicodegraphics on;
      #map flag terrain on;
      #map flag direction on;
-     #delay {1} {hp};
-     #delay {6} {_area_speedruns;_area_bots;3kdb_banner};
-     #delay {10} {_update_players};
+     #delay {config_d1} {hp} {1};
+     #delay {config_d2} {3kdb_banner} {6};
+     #NOP -- The end of the who2 list shows the dblog notice, once per login (common/dblog.tin);
+     #var dblog_login_pending 1;
+     #delay {config_d3} {.login_who} {10};
+     #NOP -- Necromancer: repower a couple of seconds after who2 so the hpbar picks up repower status;
+     #delay {config_d4} {#if {"$guild" == "necromancer"} {.repower_send}} {12};
+     #NOP -- The last login step, after the necro repower above;
+     #NOP -- It also comes after the maint resume or hint, which common/maint.tin sends 15 seconds in;
+     #NOP -- toggle login_look: one look first, and the echo 1 second later so it shows under the room;
+     #delay {config_d5} {
+         #if {"$toggles[login_look]" != "0"} {
+             look;
+             #delay {login_done} {.login_done_echo} {1};
+         } {
+             .login_done_echo;
+         };
+     } {16};
+};
+
+#NOP -- The line that says every login step has been sent, framed so it stands out from game text;
+#alias {.login_done_echo} {
+    #echo {<afa>==========  <ffa>3kdb has finished loading<afa>  ==========<088>};
 };
 
 #alias {load_guild} {
@@ -129,10 +193,10 @@
 	#send {aset look_armor -a-};
 	#send {aset look_armour -a-};
 	#send {aset look_other -i-};
-    #send {aset say_pref hicyan};
-    #send {aset say_suff};
+	#send {aset world_drop_pref -!!!-};
+    #send {aset say};
+    #send {aset say hicyan};
 	#send {prompt >$nl$};
-    #send {aset world_drop_pref -!!!-};
     #line oneshot #action {^You will no longer see the HP bar on the main screen.$} {forcehp};
 		#delay {clear_action_a7a82c} {#unaction {^You will no longer see the HP bar on the main screen.$}} {2};
     #line oneshot #action {^Notify off for all.$} {notify on};
@@ -151,10 +215,46 @@
     #unvar db3k[banner];
     #list db3k[banner] add {<dfc>   ---------   WELCOME TO 3kdb   ---------<088>  };
     #list db3k[banner] add {<ddd>      If this is your first time, type <ffd>setup_3kdb<088>};
-    #list db3k[banner] add {<ddd>      <ffd>library3kdb<088> to see a list of aliases <088>};
+    #list db3k[banner] add {<ddd>      <ffd>dblib<088> to see a list of aliases <088>};
     #list db3k[banner] add {<ddd>      <ffd>mapgo cot<088> to set your position to Center of Town (cot) <088>};
     #list db3k[banner] add {<ddd>       Be sure to check out <ffd>botlist<ddd>, <ffd>speedruns<ddd>, and <ffd>strategies<088>};
-    #draw $theme[chatbox] lalign ralign left right side 2 1 $chat[height]-1 $chat[right] $db3k[banner][1..5];
+    #NOP -- The banner goes in the chat window, so it's skipped while hidechat has the window hidden;
+    #if {"$draw[chat][active]" == "on"} {
+        #draw $theme[chatbox] lalign ralign left right side 2 1 $chat[height]-1 $chat[right] $db3k[banner][1..5];
+    };
+};
+
+#NOP -- toggle login_who: who2 at login fills the players list, hidden with toggle hide_login_who. Off: no who2,;
+#NOP -- players found in rooms still count (room.tin reads the name from the room), and the dblog notice still comes;
+#alias {.login_who} {
+    #if {"$toggles[login_who]" == "0"} {
+        dblog_after_who2;
+    } {
+        #if {"$toggles[hide_login_who]" == "1"} {
+            .who_quiet;
+        };
+        _update_players;
+    };
+};
+
+#NOP -- .who_quiet: hide the next who2 list, from its blank first line and Lev Name header to its last line.;
+#NOP -- These are #gag, so _update_players still reads every row. If no list comes in 8 seconds, nothing is hidden;
+#alias {.who_quiet} {
+    #class {who_quiet} {kill};
+    #class {who_quiet} {open};
+    #gag {{^\s*$}};
+    #gag {{^Lev\s+Name\s}};
+    #gag {{^\d+\s+\S}};
+    #gag {^This list is sorted by level, type: who2 <xp/age>};
+    #gag {^to get a list sorted differently.$};
+    #class {who_quiet} {close};
+    #var who_quiet_on 1;
+    #delay {who_quiet} {.who_quiet_off} {8};
+};
+
+#alias {.who_quiet_off} {
+    #class {who_quiet} {kill};
+    #var who_quiet_on 0;
 };
 
 #NOP -- Get online players and monitor as they fall off/on with notify;
@@ -163,10 +263,13 @@
     #var players {};
     #class tmp open;
     #unvar tmpList;
+    #NOP -- Only one action fires per line, so this one has priority 1.;
+    #NOP -- A character's own action for lines that start with a number (an inventory row reader) would take the who2 rows first and leave the list empty.;
+    #NOP -- This action only exists until the end of the who2 list.;
     #action {^%+1..d%s %*} {
         #cat tmpList {%%3};
         #replace tmpList {A ghostly form} {};
-    };
+    } {1};
     #class tmp close;
     #line oneshot #action {This list is sorted by level, type: who2 <xp/age>} {
         #list tmpList explode { };
@@ -175,7 +278,14 @@
         #var players $tmpList;
         #unvar tmpList;
         #class tmp kill;
-        #if {&players > 0} {#echo {<ffd>3kdb -- Successfully updated players list with &players[] players added.}};
+        #NOP -- A hidden list (.who_quiet) hides this line too, and its gags go 1 second after the last line;
+        #if {"$who_quiet_on" == "1"} {
+            #delay {who_quiet} {.who_quiet_off} {1};
+        };
+        #elseif {&players > 0} {
+            #echo {<ffd>3kdb -- Successfully updated players list with &players[] players added.};
+        };
+        dblog_after_who2;
     };
 		#delay {clear_action_6d0601} {#unaction {This list is sorted by level, type: who2 <xp/age>}} {2};
 };
@@ -207,8 +317,21 @@
 
 #NOP -- Alias to load common/guilds/character-specific files;
 #alias {_load_3kdb_common} {
+    #NOP -- Playing another character in the same tt++ (start menu, 3k.tin or any launcher) leaves the last;
+    #NOP -- one's saved variables (class global) in memory. Reading vars.tin only replaces the keys it has, so;
+    #NOP -- empty it first, or a character with an older vars.tin gets the last one's corpsetrig, strategies and;
+    #NOP -- toggles and saves them as its own;
+    #class global kill;
     #NOP -- Load previous sessions variables;
     #read chars/$user/vars.tin;
+    #NOP -- Coins are my[score][coins] now. An older vars.tin only has my[coins], so start from that;
+    #if {!&my[score][coins] && &my[coins]} {
+        #var my[score][coins] {$my[coins]};
+    };
+    #NOP -- the title screen's unpause exit back on your last Section Z pause (common/areas/sectionz.tin);
+    .sz_relink;
+    #NOP -- the open Zodiac portal and fracture rooms back on the map (common/areas/celestial_zodiacs.tin);
+    .zodiac_relink;
 
     #NOP -- Load Common;
     #read common/bot/bots.tin;
@@ -281,8 +404,63 @@
     } {1};
     #class tmp_profession close;
 
+    #NOP -- toggle hide_login_profs. vars.tin was just read, so its saved toggles (xtoggles) say what you picked;
+    #if {"$xtoggles[hide_login_profs]" != "0"} {
+        .profs_quiet;
+    };
     #send {profs};
     #delay 3 {#class tmp_profession kill};
+};
+
+#NOP -- .profs_quiet: hide the next profs list, from its first ~~~ ... PROFESSIONS ~~~ header to its closing line;
+#NOP -- of ~ only and the blank line under it, whatever professions you have. These are #gag, so the profession;
+#NOP -- actions above still read every line. If no list comes in 8 seconds, nothing is hidden any more;
+#alias {.profs_quiet} {
+    .profs_quiet_off;
+    #var profs_quiet_armed 1;
+    #class {profs_quiet} {open};
+    #action {{^~+ [A-Z][A-Z ]* PROFESSIONS ~+\s*$}} {
+        #if {"$profs_quiet_armed" == "1"} {
+            #var profs_quiet_armed 0;
+            .profs_quiet_on;
+        };
+    } {1};
+    #class {profs_quiet} {close};
+    #delay {profs_quiet} {.profs_quiet_off} {8};
+};
+
+#NOP -- The first header: hide every line from here on, the header too, until the closing line;
+#alias {.profs_quiet_on} {
+    #class {profs_quiet_list} {kill};
+    #class {profs_quiet_list} {open};
+    #gag {%*};
+    #class {profs_quiet_list} {close};
+    #class {profs_quiet_end} {kill};
+    #class {profs_quiet_end} {open};
+    #action {{^~+\s*$}} {.profs_quiet_tail} {1};
+    #class {profs_quiet_end} {close};
+};
+
+#NOP -- The closing line. A class is killed on a delay, not inside its own action. The blank line under it is;
+#NOP -- hidden for 1 second more;
+#alias {.profs_quiet_tail} {
+    #line gag;
+    #class {profs_quiet_list} {kill};
+    #class {profs_quiet_tail} {kill};
+    #class {profs_quiet_tail} {open};
+    #gag {{^\s*$}};
+    #class {profs_quiet_tail} {close};
+    #delay {profs_quiet_end} {#class {profs_quiet_end} {kill}} {0};
+    #delay {profs_quiet} {.profs_quiet_off} {1};
+};
+
+#alias {.profs_quiet_off} {
+    #var profs_quiet_armed 0;
+    #class {profs_quiet} {kill};
+    #class {profs_quiet_list} {kill};
+    #class {profs_quiet_end} {kill};
+    #class {profs_quiet_tail} {kill};
+    #undelay {profs_quiet};
 };
 
 #NOP -- Auto defaults_on - the primary reason for turning this off is to debug things since the mip;
@@ -290,26 +468,51 @@
 #var sessionActive 0;
 #action {^3Kingdoms welcomes you!} {
     #var sessionActive 1;
+    #if {"$menu_refresh_on" == "1"} {#return};
+    #var login_linkdeath 0;
     _load_3kdb_common;
     defaults_on;
-    #delay 1 {#map goto 6220};
-} {1};
-#action {^3Kingdoms welcomes you back from linkdeath.} {
-    #var sessionActive 1;
-    _load_3kdb_common;
-    defaults_on;
-    look;
-    #delay 1 {
-        #if {"$room[name]" == "Entrance Building to Pinnacle (jump)"} {
-            #map goto 6220;
-        };
+    .numbers_login_check;
+    #NOP -- toggle login_pinnacle_map: start the map in Pinnacle;
+    #if {"$toggles[login_pinnacle_map]" != "0"} {
+        #delay {config_d6} {#map goto 6220} {1};
     };
 } {1};
+#NOP -- login_linkdeath tells guild files (e.g. maint) this is a return from linkdeath, spells still up;
+#action {^3Kingdoms welcomes you back from linkdeath.} {
+    #var sessionActive 1;
+    #if {"$menu_refresh_on" == "1"} {#return};
+    #var login_linkdeath 1;
+    _load_3kdb_common;
+    defaults_on;
+    .numbers_login_check;
+    look;
+    #delay {config_d7} {
+        #if {"$room[name]" == "Entrance Building to Pinnacle (jump)" && "$toggles[login_pinnacle_map]" != "0"} {
+            #map goto 6220;
+        };
+    } {1};
+} {1};
 
-#NOP -- If numbers are detected, read in the damage tracker;
-#act {{^You hit (.*) (\d+) (time|times) for (\d+) damage\.$}} {
+#NOP -- If numbers are detected, read in the damage tracker. With toggle numbers off it stays armed;
+#NOP -- but does nothing, so turning the toggle back on picks the perk up on the next hit;
+#alias {.numbers_detect_arm}
+{
+    #act {{^You hit (.*) (\d+) (time|times) for (\d+) damage\.$}} {
+        .numbers_detected;
+    } {2};
+};
+
+#alias {.numbers_detected}
+{
+    .numbers_auto_on;
+    #if {"$toggles[numbers]" == "0"}
+    {
+        #return;
+    };
     #unact {{^You hit (.*) (\d+) (time|times) for (\d+) damage\.$}};
     #var vaf[numbers] 1;
+    #var numbersPerk 1;
     #read modules/dmgtracker/dmgtracker.tin;
     #if {"$guild" == "mage"} {
         #read modules/dmgtracker/dmgtracker_mage.tin;
@@ -318,7 +521,215 @@
         #read modules/dmgtracker/dmgtracker_jugger.tin;
     };
     istats_reset;
-} {2};
+};
+
+#NOP -- numbersPerk: 1 has the perk, 0 doesn't, unset not checked yet;
+#NOP -- Fresh and linkdeath logins: ask the game with numbers and hide its answer. Only during this check, a numbers;
+#NOP -- the player types later always shows. A hit line also finds the perk if the check gets no answer;
+#alias {.numbers_login_check}
+{
+    #unvar numbersPerk;
+    #class numbers_check kill;
+    #class numbers_check open;
+    #action {^You do not have the 'numbers' vaf perk.  See 'vaf list numbers'$}
+    {
+        #line gag;
+        #var numbersPerk 0;
+        #var vaf[numbers] 0;
+        .numbers_auto_off;
+        .numbers_check_done;
+    };
+    #action {^You have the 'numbers' vaf perk active.  You can turn off totals by$}
+    {
+        #line gag;
+        #var numbersPerk 1;
+        .numbers_check_active;
+    };
+    #action {^typing 'numbers totals' (and rely on your guild object to show you)$}
+    {
+        #line gag;
+    };
+    #action {^and you can turn them off all together with 'numbers off'$}
+    {
+        #line gag;
+        .numbers_check_done;
+    };
+    #class numbers_check close;
+    #NOP -- The answer to numbers off sent for toggle numbers off is hidden by the action further down;
+    #var numbersChecking 1;
+    #delay {numbers_check} {.numbers_check_done} {15};
+    #send {numbers};
+};
+
+#NOP -- The perk is on in the game. Toggle numbers on: load the trackers now. Off: turn it off in the game;
+#alias {.numbers_check_active}
+{
+    .numbers_auto_on;
+    #if {"$toggles[numbers]" == "0"}
+    {
+        #send {numbers off};
+        #return;
+    };
+    #if {&dmgtracker}
+    {
+        #return;
+    };
+    .numbers_detected;
+};
+
+#NOP -- numbersAutoOff 1: 3kdb turned toggle numbers off because you don't have the perk (saved in vars.tin);
+#NOP -- Once the perk shows up (login check, a damage line or numbers on), it turns itself back on;
+#alias {.numbers_auto_off}
+{
+    #if {"$toggles[numbers]" == "0"}
+    {
+        #return;
+    };
+    #var toggles[numbers] 0;
+    #var numbersAutoOff 1;
+    .kill_dmg_trackers;
+    #var enemy[name_numbers] {};
+    #echo {<faa>   -----  numbers has been turned off, you don't have the numbers vaf perk  -----<088>};
+};
+
+#alias {.numbers_auto_on}
+{
+    #if {"$numbersAutoOff" != "1"}
+    {
+        #return;
+    };
+    #unvar numbersAutoOff;
+    #if {"$toggles[numbers]" != "0"}
+    {
+        #return;
+    };
+    #var toggles[numbers] 1;
+    #echo {<cfb>   -----  numbers has been turned on, the numbers vaf perk was found  -----<088>};
+};
+
+#NOP -- The answer is in, or 15 seconds went by: stop hiding numbers lines. Wait a moment for numbers off's answer;
+#alias {.numbers_check_done}
+{
+    #undelay {numbers_check};
+    #delay {numbers_check_end}
+    {
+        #class numbers_check kill;
+        #var numbersChecking 0;
+    } {3};
+};
+
+#NOP -- toggle numbers off: back to how 3kdb runs without the perk, and off in the game too if you have it;
+#NOP -- .numbers_off quiet: the game turned it off already (you typed numbers off), don't send it again;
+#alias {.numbers_off}
+{
+    #if {"%1" != "quiet" && ("$numbersPerk" == "1" || "$vaf[numbers]" == "1")}
+    {
+        #var numbersPerk 1;
+        #send {numbers off};
+    };
+    .kill_dmg_trackers;
+    #var vaf[numbers] 0;
+    #var enemy[name_numbers] {};
+    .numbers_detect_arm;
+};
+
+#NOP -- toggle numbers on: on in the game too if you have it and load the trackers. Not checked yet: watch;
+#NOP -- for the next hit line. Not while the damage tracker is loaded, it owns that action. quiet: the game did it already;
+#alias {.numbers_on}
+{
+    #if {"$numbersPerk" == "0"}
+    {
+        #echo {<faa>   -----  You don't have the numbers vaf perk, see 'vaf list numbers'  -----<088>};
+        .numbers_auto_off;
+        #return;
+    };
+    #if {"%1" != "quiet" && "$numbersPerk" == "1"}
+    {
+        #send {numbers on};
+    };
+    #if {&dmgtracker}
+    {
+        #return;
+    };
+    .numbers_detect_arm;
+    #if {"$numbersPerk" == "1"}
+    {
+        .numbers_detected;
+    };
+};
+
+#NOP -- You typed numbers on/off in the game: toggle numbers follows. Only hidden during the login check;
+#var numbersChecking 0;
+#action {^Numbers are now off.$}
+{
+    #if {$numbersChecking}
+    {
+        #line gag;
+    };
+    #var numbersPerk 1;
+    #unvar numbersAutoOff;
+    #if {"$toggles[numbers]" != "0"}
+    {
+        #var toggles[numbers] 0;
+        #echo {<faa>   -----  numbers has been turned off (3kdb follows the game)  -----<088>};
+        .numbers_off quiet;
+    };
+} {5};
+#action {^Numbers are now on.$}
+{
+    #var numbersPerk 1;
+    .numbers_auto_on;
+    #if {"$toggles[numbers]" == "0"}
+    {
+        #var toggles[numbers] 1;
+        #echo {<cfb>   -----  numbers has been turned on (3kdb follows the game)  -----<088>};
+        .numbers_on quiet;
+    };
+} {5};
+
+#NOP -- numbers-info: what 3kdb knows about the numbers perk right now;
+#alias {numbers-info}
+{
+    #if {"$toggles[numbers]" == "0"}
+    {
+        #echo {<faa>   toggle numbers: off. 3kdb acts like you don't have the perk<088>};
+    };
+    #else
+    {
+        #echo {<cfb>   toggle numbers: on<088>};
+    };
+    #if {"$numbersPerk" == "0"}
+    {
+        #echo {<faa>   Perk: you don't have it (checked at login), see 'vaf list numbers'<088>};
+    };
+    #elseif {"$vaf[numbers]" == "1"}
+    {
+        #echo {<cfb>   Perk: found, 3kdb aims at mobs by the name in your damage lines<088>};
+    };
+    #elseif {"$toggles[numbers]" == "0"}
+    {
+        #echo {<fff>   Perk: not used while the toggle is off<088>};
+    };
+    #elseif {"$numbersPerk" == "1"}
+    {
+        #echo {<cfb>   Perk: you have it<088>};
+    };
+    #else
+    {
+        #echo {<fff>   Perk: not seen yet. 3kdb finds it from your first 'You hit ... for N damage.' line<088>};
+    };
+    #if {&dmgtracker}
+    {
+        #echo {<cfb>   Damage tracker: loaded, see dstats<088>};
+    };
+    #else
+    {
+        #echo {<fff>   Damage tracker: not loaded<088>};
+    };
+    #echo {<cfc>   Type <eaf>toggle numbers<cfc> to turn it on or off. It sends numbers on/off to the game too<088>};
+};
+
+.numbers_detect_arm;
 
 
 #class common_config close;
