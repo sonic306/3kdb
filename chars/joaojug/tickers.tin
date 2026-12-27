@@ -1,6 +1,0 @@
-#class player_tickers kill
-#class player_tickers open
-
-#show TICKER READ;
-
-#class player_tickers close
