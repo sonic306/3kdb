@@ -57,8 +57,6 @@ common/3kReport_temp.tin
 .claude/settings.local.json
 CLAUDE.md
 
-# Startup menu state (startmenu.tin)
-chars/startmenu_data.tin
 chars/guest/
 chars/*/guild.tin
 

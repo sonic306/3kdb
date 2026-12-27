@@ -1,0 +1,46 @@
+#CLASS {startmenu_data} OPEN
+
+#VARIABLE {menu_chars}
+{
+    {1} {stormer}
+    {2} {primanova}
+    {3} {mikefury}
+    {4} {virtualcop}
+    {5} {kalbaska}
+}
+
+#VARIABLE {menu_guilds}
+{
+    {stormer}
+    {
+        {1} {necromancer}
+        {2} {fremen}
+        {3} {gentech}
+        {4} {jedi}
+        {5} {juggernaut}
+        {6} {knight}
+        {7} {elemental}
+        {8} {priest}
+        {9} {mage}
+    }
+    {primanova}
+    {
+        {1} {mage}
+    }
+    {mikefury}
+    {
+        {1} {psicorps}
+    }
+    {virtualcop}
+    {
+        {1} {mage}
+    }
+    {kalbaska}
+    {
+        {1} {cyborg}
+    }
+}
+
+#VARIABLE {menu_sel} {1}
+
+#CLASS {startmenu_data} CLOSE
