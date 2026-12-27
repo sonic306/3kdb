@@ -138,8 +138,8 @@
         #math fremenskill[total][next_glvl] {($fremenskill[glvl][current] + 1) * 6};
         #math fremenskill[total][remaining_til_glvl] {$fremenskill[total][next_glvl] - $fremenskill[total][current]};
 
-        #NOP -- Each of the N needed points is bought from a DIFFERENT skill at its own current
-        #NOP -- (not-yet-inflated) cost, rather than repeatedly training one skill whose cost
+        #NOP -- Each of the N needed points is bought from a DIFFERENT skill at its own current;
+        #NOP -- (not-yet-inflated) cost, rather than repeatedly training one skill whose cost;
         #NOP -- would climb with each point spent;
         #var tmpGxpNeeded 0;
         #loop 1 $fremenskill[total][remaining_til_glvl] tmpIdx {
